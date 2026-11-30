@@ -33,7 +33,16 @@ export async function isAccountMember(db: SupabaseClient, accountId: string, use
  */
 export async function reassignContact(
   db: SupabaseClient,
-  args: { accountId: string; contactId: string; toCallerId: string | null; actorId: string | null; reason: string; notify?: boolean }
+  args: {
+    accountId: string;
+    contactId: string;
+    toCallerId: string | null;
+    actorId: string | null;
+    reason: string;
+    notify?: boolean;
+    /** Only move it if it still belongs to this caller (a release must not undo a move made meanwhile). */
+    expectFrom?: string | null;
+  }
 ): Promise<void> {
   const { data: contact } = await db
     .from('contacts')
@@ -44,6 +53,7 @@ export async function reassignContact(
   if (!contact) throw new ForbiddenError('Contact not found');
   const from = (contact.assigned_caller_id as string | null) ?? null;
   if (from === args.toCallerId) return;
+  if (args.expectFrom !== undefined && from !== args.expectFrom) return;
 
   const { data: eng } = await db
     .from('engagements')
@@ -54,7 +64,11 @@ export async function reassignContact(
     .limit(1)
     .maybeSingle();
 
-  await db.from('contacts').update({ assigned_caller_id: args.toCallerId }).eq('id', args.contactId);
+  // Compare-and-set: if someone moved this lead since we read it (e.g. a
+  // deactivation release running alongside a bulk move), leave it alone.
+  const set = db.from('contacts').update({ assigned_caller_id: args.toCallerId }).eq('id', args.contactId);
+  const { data: moved } = await (from === null ? set.is('assigned_caller_id', null) : set.eq('assigned_caller_id', from)).select('id');
+  if (!moved?.length) return;
   if (eng) await db.from('engagements').update({ assigned_caller_id: args.toCallerId }).eq('id', eng.id);
   await db
     .from('callback_requests')
@@ -97,6 +111,7 @@ export async function releaseCallerWork(db: SupabaseClient, accountId: string, c
       actorId,
       reason: 'CALLER_DEACTIVATED',
       notify: false,
+      expectFrom: callerId,
     });
   }
   // Callbacks still pointing at the caller without an owned contact.

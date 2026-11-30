@@ -217,6 +217,7 @@ export const GUIDES: Record<string, Guide> = {
           { label: 'New lead', text: 'A new website lead given to a caller to call.' },
           { label: 'Caller name', text: 'Who this lead belongs to.' },
           { label: 'Didn\x27t pick up ×2', tone: 'rose', text: 'How many times the call was not answered.' },
+          { label: 'Not on WhatsApp — call only', tone: 'muted', text: 'This number has no WhatsApp. WhatsApp buttons (Open chat, payment link, messages) are hidden — just call them.' },
           { label: 'Coloured line on the left', text: 'Shows the status at a glance (amber waiting, blue spoke to them, red didn\x27t pick up, green done).' },
         ],
       },
@@ -236,6 +237,14 @@ export const GUIDES: Record<string, Guide> = {
           { label: 'Stop calling — send messages instead', text: 'The lead goes back to the automatic follow-up messages and the request is closed.' },
           { label: 'Delete', tone: 'rose', text: 'Admins only. Moves the request to the Trash with its notes and timeline.' },
           { label: 'Trash', text: 'Admins only. Deleted requests — Restore puts one back exactly as it was, or Delete forever.' },
+        ],
+      },
+      {
+        title: 'Not on WhatsApp (tab at the top)',
+        items: [
+          { label: 'Who is here', tone: 'muted', text: 'Leads whose number has no WhatsApp: WhatsApp said "undeliverable" twice and they never wrote to us. Their WhatsApp messages are stopped.' },
+          { label: 'What to do', text: 'Call them, ask for their WhatsApp number, type it in, choose where the messages should start, then tap Save & start.' },
+          { label: 'Automatic', text: 'If the number ever writes to us on WhatsApp, it leaves this list by itself.' },
         ],
       },
       {
@@ -317,7 +326,8 @@ export const GUIDES: Record<string, Guide> = {
         title: 'When you cancel or change a time',
         items: [
           { label: 'Preview', text: 'Shows how many people are booked, where they will go, and how many WhatsApp messages will be sent.' },
-          { label: 'Moving', text: 'Booked people move to the next scheduled session in the background (about a minute). Progress shows under “Lead moves”.' },
+          { label: 'Where they go', text: 'You choose: this session at the new time, the next scheduled session, or any specific session. A new time keeps them on the same day — never earlier.' },
+          { label: 'Moving', text: 'Booked people move in the background (about a minute). Progress shows under “Lead moves”.' },
           { label: 'Message', text: 'Each moved person gets ONE “session changed” message with the new date, time and link. Their reminders are re-timed.' },
           { label: 'Not allowed', tone: 'rose', text: 'Changing a session that already started, a time in the past, or less than 30 minutes ahead, or cancelling with no later session.' },
           { label: 'Change history', text: 'Who changed what and how many people it affected.' },
@@ -326,7 +336,9 @@ export const GUIDES: Record<string, Guide> = {
       {
         title: 'Timing rules',
         items: [
-          { label: 'Cut-off', text: 'Registrations after this time go to the next day’s session.' },
+          { label: 'Cut-off', text: 'Registrations after this time go to the next scheduled session. If there is none, today’s session if it is 30+ minutes away.' },
+          { label: 'Queue', tone: 'amber', text: 'No suitable session? The lead waits with no message. When you add a session they are booked and get their confirmation.' },
+          { label: 'Add the session', tone: 'rose', text: 'Owner and admins are alerted at 1 PM and 2 PM if tomorrow’s session is missing (and every 3 hours while people wait). A red badge shows in the top bar.' },
           { label: 'Reminder 2 / 3', text: 'How many minutes before the session the reminders are sent.' },
           { label: 'Check-in hour', text: 'When the “how was the webinar?” message is sent after the session.' },
         ],
