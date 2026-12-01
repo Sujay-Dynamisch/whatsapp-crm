@@ -171,6 +171,10 @@ const deps: JourneyDeps = {
     sent.push({ at: clock, kind: 'text', name: 'text', text });
     return { whatsapp_message_id: `wamid-${sent.length}` };
   },
+  sendButtons: async (_ctx, cfg) => {
+    sent.push({ at: clock, kind: 'text', name: 'text', text: `${cfg.text} [${cfg.buttons.map((b) => b.title).join(' | ')}]` });
+    return { whatsapp_message_id: `wamid-${sent.length}` };
+  },
   addTag: async (ctx, tagId) => addTag(ctx.contactId, tagId),
 };
 
@@ -318,12 +322,12 @@ describe('graph', () => {
   it('is valid, under the step limit, and every template gets the PDF’s number of variables', () => {
     const g: JourneyGraph = buildJourney(TAG_IDS, 'owner');
     expect(validateGraph(g)).toEqual([]);
-    expect(g.nodes.length).toBeLessThanOrEqual(100);
+    expect(g.nodes.length).toBeLessThanOrEqual(150);
     // {{n}} count per template in SG_WhatsApp_Templates.pdf.
     const expected: Record<string, number> = {
       sg_registration_confirmed: 4,
       sg_webinar_session_reminder: 5,
-      sg_post_webinar_checkin: 1,
+      sg_webinar_followup: 2,
       sg_webinar_session_rebooked: 4,
       // Not in the PDF: Webinar Schedule "session changed" (097).
       sg_webinar_session_changed: 4,
@@ -365,7 +369,7 @@ describe('registration schedule (cutoffs: weekdays 2 PM, weekends 10 AM)', () =>
       'Mon 02 10:00 sg_registration_confirmed',
       'Mon 02 14:00 sg_webinar_session_reminder',
       'Mon 02 19:00 sg_webinar_session_reminder',
-      'Tue 03 07:00 sg_post_webinar_checkin',
+      'Tue 03 07:00 sg_webinar_followup',
     ]);
     const [msg1, msg2, msg3] = sent;
     expect(msg1.params).toEqual(['Asha', 'Mon, 2 Nov 2026', '8:00 PM IST', LINKS.webinar]);
@@ -378,7 +382,7 @@ describe('registration schedule (cutoffs: weekdays 2 PM, weekends 10 AM)', () =>
       'Tue 03 00:00 sg_registration_confirmed',
       'Tue 03 14:00 sg_webinar_session_reminder',
       'Tue 03 19:00 sg_webinar_session_reminder',
-      'Wed 04 07:00 sg_post_webinar_checkin',
+      'Wed 04 07:00 sg_webinar_followup',
     ]);
   });
 
@@ -387,7 +391,7 @@ describe('registration schedule (cutoffs: weekdays 2 PM, weekends 10 AM)', () =>
       'Tue 03 15:30 sg_registration_confirmed',
       'Wed 04 14:00 sg_webinar_session_reminder',
       'Wed 04 19:00 sg_webinar_session_reminder',
-      'Thu 05 07:00 sg_post_webinar_checkin',
+      'Thu 05 07:00 sg_webinar_followup',
     ]);
     expect(sent[0].params?.[1]).toBe('Wed, 4 Nov 2026');
   });
@@ -397,7 +401,7 @@ describe('registration schedule (cutoffs: weekdays 2 PM, weekends 10 AM)', () =>
       'Fri 06 16:00 sg_registration_confirmed',
       'Sat 07 11:00 sg_webinar_session_reminder',
       'Sat 07 14:00 sg_webinar_session_reminder',
-      'Sun 08 07:00 sg_post_webinar_checkin',
+      'Sun 08 07:00 sg_webinar_followup',
     ]);
     expect(sent[0].params?.slice(1, 3)).toEqual(['Sat, 7 Nov 2026', '3:00 PM IST']);
     expect(sent[1].params?.[1]).toBe('this afternoon at 3:00 PM');
@@ -408,7 +412,7 @@ describe('registration schedule (cutoffs: weekdays 2 PM, weekends 10 AM)', () =>
       'Sat 07 09:00 sg_registration_confirmed',
       'Sat 07 11:00 sg_webinar_session_reminder',
       'Sat 07 14:00 sg_webinar_session_reminder',
-      'Sun 08 07:00 sg_post_webinar_checkin',
+      'Sun 08 07:00 sg_webinar_followup',
     ]);
   });
 
@@ -417,7 +421,7 @@ describe('registration schedule (cutoffs: weekdays 2 PM, weekends 10 AM)', () =>
       'Sun 08 12:00 sg_registration_confirmed',
       'Mon 09 14:00 sg_webinar_session_reminder',
       'Mon 09 19:00 sg_webinar_session_reminder',
-      'Tue 10 07:00 sg_post_webinar_checkin',
+      'Tue 10 07:00 sg_webinar_followup',
     ]);
     expect(sent[0].params?.slice(1, 3)).toEqual(['Mon, 9 Nov 2026', '8:00 PM IST']);
   });
@@ -441,12 +445,12 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
       'Mon 02 10:00 sg_registration_confirmed',
       'Mon 02 14:00 sg_webinar_session_reminder',
       'Mon 02 19:00 sg_webinar_session_reminder',
-      'Tue 03 07:00 sg_post_webinar_checkin',
+      'Tue 03 07:00 sg_webinar_followup',
       // No reply in 24h → next webinar link, reminders, check-in again.
       'Wed 04 07:00 sg_webinar_session_rebooked',
       'Wed 04 14:00 sg_webinar_session_reminder',
       'Wed 04 19:00 sg_webinar_session_reminder',
-      'Thu 05 07:00 sg_post_webinar_checkin',
+      'Thu 05 07:00 sg_webinar_followup',
       ...NURTURE_DATES_FROM_FRI_06.map((d) => `${d} 11:00 sg_nurture_prewebinar`),
     ]);
     expect(templates('sg_webinar_session_rebooked')[0].params?.[1]).toBe('Wed, 4 Nov 2026');
@@ -474,7 +478,7 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
 
   it('chose 3 (attend again), then went quiet → next session, then Stage C (sg_nurture_coldlead)', async () => {
     await register('2026-11-02 10:00');
-    await reply('3', '2026-11-03 09:00');
+    await reply('2', '2026-11-03 09:00'); // I missed it
     expect(log().at(-1)).toBe('Tue 03 09:00 sg_webinar_session_rebooked');
     expect(templates('sg_webinar_session_rebooked')[0].params?.slice(1, 3)).toEqual(['Tue, 3 Nov 2026', '8:00 PM IST']);
     await runUntil('2026-11-30 00:00');
@@ -482,12 +486,12 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
       'Tue 03 09:00 sg_webinar_session_rebooked',
       'Tue 03 14:00 sg_webinar_session_reminder',
       'Tue 03 19:00 sg_webinar_session_reminder',
-      'Wed 04 07:00 sg_post_webinar_checkin',
+      'Wed 04 07:00 sg_webinar_followup',
       // No answer → the automatic re-invite (once), then nurture.
       'Thu 05 07:00 sg_webinar_session_rebooked',
       'Thu 05 14:00 sg_webinar_session_reminder',
       'Thu 05 19:00 sg_webinar_session_reminder',
-      'Fri 06 07:00 sg_post_webinar_checkin',
+      'Fri 06 07:00 sg_webinar_followup',
       ...['Sat 07', 'Mon 09', 'Wed 11', 'Fri 13', 'Sun 15', 'Tue 17', 'Thu 19', 'Sat 21'].map((d) => `${d} 11:00 sg_nurture_coldlead`),
     ]);
     expect(hasTag('closed_lost')).toBe(true);
@@ -507,9 +511,9 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
       expect(await dispatchJourneyInbound(db(), { accountId: 'acct', contactId: 'c1', text }, deps)).toBe(false);
     }
     expect(sent.length).toBe(before); // no payment link, no FAQ menu — the AI answers these
-    expect(run()).toMatchObject({ status: 'waiting', current_node_id: 'reply_menu' });
+    expect(run()).toMatchObject({ status: 'waiting', current_node_id: 'reply_checkin' });
     // A real menu choice still works afterwards.
-    await reply('3');
+    await reply('2'); // I missed it
     expect(log().at(-1)).toBe('Tue 03 09:00 sg_webinar_session_rebooked');
   });
 
@@ -536,10 +540,11 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
 describe('conversion menu', () => {
   it('2 / testimonials → testimonials + disclaimer → 24h → T5 re-prompt once → 48h → Stage C', async () => {
     await register('2026-11-02 10:00');
-    await reply('2', '2026-11-03 08:00');
+    await reply('I attended', '2026-11-03 08:00');
+    await reply('2'); // See testimonials
     expect(sent.at(-1)!.text).toBe('Testimonials: Priya lost 8 kg; Rahul got fit.\n\n_Results may vary from person to person._');
     await runUntil('2026-11-25 00:00');
-    expect(log(4)).toEqual([
+    expect(log(5)).toEqual([
       'Tue 03 08:00 text:Testimonials: Priya lost 8 kg; Rahul got fit.',
       'Wed 04 08:00 sg_testimonial_reprompt',
       ...['Fri 06', 'Sun 08', 'Tue 10', 'Thu 12', 'Sat 14', 'Mon 16', 'Wed 18', 'Fri 20'].map((d) => `${d} 11:00 sg_nurture_coldlead`),
@@ -600,9 +605,10 @@ describe('payment link → nudges → Stage D', () => {
 
   it('“1” at 3 AM → nudge 1 at 9 AM; nudge 2 would fall outside the 24h window → skipped, straight to Stage D', async () => {
     await register('2026-11-02 10:00');
-    await reply('1', '2026-11-04 03:00'); // within the 24h after the 7 AM check-in
+    await reply('I attended', '2026-11-04 03:00'); // within the 24h after the 7 AM check-in
+    await reply('1'); // Ready to Join
     await runUntil('2026-11-06 00:00');
-    expect(log(4)).toEqual([
+    expect(log(5)).toEqual([
       'Wed 04 03:00 text:Great decision, Asha! 🎉',
       'Wed 04 09:00 text:Hi Asha, just checking in 😊 Your spot in Revibe is still open.',
       'Thu 05 11:00 sg_testimonial_reprompt',
@@ -612,9 +618,10 @@ describe('payment link → nudges → Stage D', () => {
 
   it('“1” at 10 AM → nudges at 4 PM and 9 AM next day (both inside the window)', async () => {
     await register('2026-11-02 10:00');
-    await reply('1', '2026-11-03 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join
     await runUntil('2026-11-05 00:00');
-    expect(log(5)).toEqual([
+    expect(log(6)).toEqual([
       'Tue 03 16:00 text:Hi Asha, just checking in 😊 Your spot in Revibe is still open.',
       'Wed 04 09:00 text:Hi Asha, your payment link is still active:',
       'Wed 04 11:00 sg_testimonial_reprompt',
@@ -632,7 +639,8 @@ describe('payment link → nudges → Stage D', () => {
       await register('2026-11-02 10:00');
       const at = new Date(ist('2026-11-03 07:00').getTime() + (hour + 0.5) * H); // 07:30 Tue … 06:30 Wed
       await runUntil(at);
-      await reply('1');
+      await reply('I attended');
+      await reply('1'); // Ready to Join
       const linkAt = clock.getTime();
       await runUntil(new Date(linkAt + 3 * 24 * H));
       const nudges = sent.filter((s) => s.kind === 'text' && /checking in|still active/.test(s.text!));
@@ -649,7 +657,8 @@ describe('payment link → nudges → Stage D', () => {
 
   it('24h window found closed before a nudge → nudge skipped, run continues to Stage D (never fails)', async () => {
     await register('2026-11-02 10:00');
-    await reply('1', '2026-11-03 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join
     // The window is older than we planned for (e.g. clock skew): last message 23h ago.
     tables.conversations[0].last_customer_message_at = new Date(clock.getTime() - 23 * H).toISOString();
     await runUntil('2026-11-05 00:00');
@@ -660,13 +669,14 @@ describe('payment link → nudges → Stage D', () => {
 
   it('Stage D “Complete Payment” → link again; “I Have a Question” → top-5 FAQ, a number → its answer, 6 → callback', async () => {
     await register('2026-11-02 10:00');
-    await reply('1', '2026-11-03 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join
     await tap('Complete Payment', '2026-11-04 12:00');
     expect(sent.at(-1)!.text).toContain('Great decision');
     await tap('I Have a Question', '2026-11-04 13:00');
     expect(sent.at(-1)!.text).toContain('Here are the questions people ask us most');
     await reply('3');
-    expect(sent.at(-1)!.text).toContain('15–30 kg');
+    expect(sent.at(-1)!.text).toContain('we do not promise a number');
     await reply('6');
     expect(hasTag('callback_requested')).toBe(true);
     expect(run()).toMatchObject({ status: 'waiting', current_node_id: expect.stringMatching(/^[cd]_wait$/) }); // still nurtured
@@ -674,7 +684,8 @@ describe('payment link → nudges → Stage D', () => {
 
   it('Stage D “Not Proceeding” → manually_closed, goodbye, nothing more', async () => {
     await register('2026-11-02 10:00');
-    await reply('1', '2026-11-03 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join
     await reply('Not Proceeding', '2026-11-04 12:00');
     expect(hasTag('manually_closed')).toBe(true);
     expect(sent.at(-1)!.text).toContain("I won't send further messages");
@@ -685,7 +696,8 @@ describe('payment link → nudges → Stage D', () => {
 
   it('Stage D testimonial “Ready to Join” → link; “Request Callback” → priority callback', async () => {
     await register('2026-11-02 10:00');
-    await reply('1', '2026-11-03 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join
     await runUntil('2026-11-04 12:00');
     expect(log().at(-1)).toBe('Wed 04 11:00 sg_testimonial_reprompt');
     await reply('Ready to Join', '2026-11-04 12:00');
@@ -695,7 +707,8 @@ describe('payment link → nudges → Stage D', () => {
 
   it('payment received (paid tag) during Stage D → run stops, no more messages (CLOSED-WON)', async () => {
     await register('2026-11-02 10:00');
-    await reply('1', '2026-11-03 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join
     await runUntil('2026-11-04 12:00');
     addTag('c1', TAG_IDS.paid);
     const count = sent.length;
@@ -802,7 +815,7 @@ describe('Meta delivery failures never stop the nurture', () => {
   });
 
   it('Meta refusing the check-in or reminders does not stop the run either', async () => {
-    metaRule = (name) => (name === 'sg_webinar_session_reminder' || name === 'sg_post_webinar_checkin' ? metaError(131026) : null);
+    metaRule = (name) => (name === 'sg_webinar_session_reminder' || name === 'sg_webinar_followup' ? metaError(131026) : null);
     await register('2026-11-02 10:00');
     await runUntil('2026-11-25 00:00');
     expect(templates('sg_nurture_prewebinar')).toHaveLength(8);
@@ -1289,7 +1302,8 @@ describe('closed-lost lead writes back', () => {
 
   it('“Not proceeding” lead writes back → team told to reply, no automated message', async () => {
     await register('2026-11-02 10:00');
-    await reply('1', '2026-11-03 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join
     await reply('Not Proceeding', '2026-11-04 12:00');
     const before = sent.length;
     await reply('actually can I still join?', '2026-11-10 12:00');

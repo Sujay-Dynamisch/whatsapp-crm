@@ -155,6 +155,24 @@ const TEMPLATES: TemplatePayload[] = [
     sample_values: { body: ['Priya'] },
   },
   {
+    // Utility replacement for sg_post_webinar_checkin (journey t3_checkin).
+    name: 'sg_webinar_followup',
+    category: 'Utility',
+    language: 'en_US',
+    header_type: 'text',
+    header_content: 'Your Webinar Follow-up',
+    body_text: [
+      'Hi {{1}},',
+      'Thank you for registering for the Revibe webinar on {{2}}.',
+      'Please let us know how it went, so we can send you the right details:',
+      '1️⃣ I attended the webinar\n2️⃣ I missed it – please share the next session\n3️⃣ I have a question\n4️⃣ Please call me',
+      'Reply with 1, 2, 3 or 4.',
+      '— Team Revibe',
+    ].join('\n\n'),
+    buttons: qr('I attended', 'I missed it', 'I have a question', 'Please call me'),
+    sample_values: { body: ['Priya', 'Mon, 30 Nov'] },
+  },
+  {
     name: 'sg_webinar_reinvite',
     category: 'Marketing',
     language: 'en_US',
