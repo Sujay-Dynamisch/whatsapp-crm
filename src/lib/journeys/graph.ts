@@ -367,7 +367,8 @@ export interface GraphIssue {
   message: string;
 }
 
-const MAX_NODES = 100;
+// Sanity cap for the editor; the engine has its own per-advance guards.
+const MAX_NODES = 150;
 const MAX_WAIT_MS = 90 * 86_400_000;
 export const MAX_LOOP_ITEMS = 100;
 export const MIN_SCHEDULE_MINUTES = 5;

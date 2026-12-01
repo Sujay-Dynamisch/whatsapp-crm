@@ -54,6 +54,9 @@ const NOW = Date.parse($input.now || '') || Date.now();`;
 // "+05:30" so waits resume at the right moment.
 // `fromNow` = schedule from the current IST time (re-invite / nurture).
 // A lead who registered again is scheduled from now too.
+/** Post-webinar check-in: the Utility follow-up (submitted 1 Dec 2026). */
+export const CHECKIN_TEMPLATE = 'sg_webinar_followup';
+
 export const scheduleCode = (fromNow: boolean) => `${CLOCK}
 const nowIst = new Date(NOW + IST).toISOString().slice(0, 19);
 const added = ${fromNow ? 'nowIst' : "vars.reschedule === 'yes' || vars.queued === 'yes' || (trigger && trigger.reregistered) ? nowIst : String(contact.created_at_ist || nowIst).slice(0, 19)"};
@@ -268,10 +271,34 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('t2_msg3', 'send_template', 'Msg 3 Starting in 1 hour',
     tpl('sg_webinar_session_reminder', [NAME, 'starting in 1 hour', S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'wait_checkin' });
   add('wait_checkin', 'wait', 'Wait until 7 AM next day', { amount: 12, unit: 'hours', until: S('checkin_iso') }, { next: 't3_checkin' });
-  add('t3_checkin', 'send_template', 'Post-webinar check-in (menu)', tpl('sg_post_webinar_checkin', [NAME]), { next: 'reply_menu' });
+  // Utility check-in (cheaper, and not blocked by Meta's per-user marketing
+  // cap): "how did the webinar go?". Any tap opens the 24h window, so the
+  // sales options follow as a free message (next_steps), not a marketing template.
+  add('t3_checkin', 'send_template', 'Post-webinar follow-up (utility)', tpl(CHECKIN_TEMPLATE, [NAME, S('date_text')]), { next: 'reply_checkin' });
   // late_taps: a check-in button tapped after the run moved on (e.g. two
   // buttons back to back) resumes here, so every tap gets its reply.
-  add('reply_menu', 'wait_for_reply', 'Wait for menu reply', { amount: 24, unit: 'hours', late_taps: true }, { replied: 'mark_menu', timeout: 'auto_reinvited' });
+  add('reply_checkin', 'wait_for_reply', 'Wait for follow-up reply', { amount: 24, unit: 'hours', late_taps: true }, { replied: 'mark_checkin', timeout: 'auto_reinvited' });
+  add('mark_checkin', 'set_variable', 'Mark: answered the follow-up', { assignments: [{ key: 'menu_replied', value: 'yes' }] }, { next: 'checkin_pick' });
+  // Also understands the old check-in's buttons (late taps on earlier runs).
+  add('checkin_pick', 'switch', 'Follow-up choice', { value: lc, cases: [
+    { op: 'regex', value: '^1|attended', label: '1 I attended' },
+    { op: 'regex', value: '^2|missed|attend', label: '2 I missed it' },
+    { op: 'regex', value: '^3|question', label: '3 I have a question' },
+    { op: 'regex', value: '^4|call', label: '4 Please call me' },
+    { op: 'contains', value: 'join', label: 'Ready to Join (old button)' },
+    { op: 'contains', value: 'testimon', label: 'Testimonials (old button)' },
+  ] }, {
+    case_0: 'next_steps', case_1: 'set_reschedule', case_2: 'faq', case_3: 'callback_on', case_4: 'pay_link', case_5: 'testimonials',
+    default: 'checkin_retry',
+  });
+  add('checkin_retry', 'send_text', 'Ask for 1-4', { text: 'Please reply with 1, 2, 3 or 4 so we can help you. 🙏' }, { next: 'reply_checkin' });
+  // Attended -> the sales options as a free in-window message; the buttons
+  // feed the conversion menu below (join / testimon / call).
+  add('next_steps', 'send_buttons', 'Attended: what next? (free message)', {
+    text: `Great to hear, ${NAME}! 🎉\n\nWhat would you like to do next?`,
+    buttons: [{ title: 'Ready to Join' }, { title: 'See testimonials' }, { title: 'Request a callback' }],
+  }, { next: 'reply_menu' });
+  add('reply_menu', 'wait_for_reply', 'Wait for menu reply', { amount: 24, unit: 'hours' }, { replied: 'mark_menu', timeout: 'auto_reinvited' });
 
   // No response → send the next webinar link once and re-enter the
   // reminder loop; still nothing after that → nurture, by where they
@@ -353,6 +380,9 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
       { op: 'contains', value: 'call', label: 'Request a callback' },
     ],
   }, { case_0: 'tag_closed', case_1: 'pay_link', case_2: 'pay_link', case_3: 'testimonials', case_4: 'set_reschedule', case_5: 'callback_on', default: 'faq' });
+  // FAQ answers are deliberately neutral: no results, guarantees, medical
+  // or programme claims, and never a request for reports or photos —
+  // every answer steers to a call with the team (WhatsApp policy).
   // FAQ ("I Have a Question" / "I Have Some Questions" buttons, or any
   // unrecognised reply in the payment stages): the top 5 questions from
   // "Revibe WhatsApp Bot FAQs"; the lead replies 1–5 and gets the answer,
@@ -377,19 +407,19 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   }, { case_0: 'faq_a1', case_1: 'faq_a2', case_2: 'faq_a3', case_3: 'faq_a4', case_4: 'faq_a5', case_5: 'callback_on', case_6: 'pay_link', case_7: 'callback_on', case_8: 'tag_closed', default: 'faq_retry' });
   const MORE = `\n\nReply another number (1–5) for more answers, or *6* to talk to our team. 🙏`;
   add('faq_a1', 'send_text', 'FAQ 1: how it works', {
-    text: `*How does Revibe work?*\n\nWe first understand the root causes of your weight gain and go through your blood reports. Then, with the help of Ayurveda and lifestyle changes, we help you reach your target weight with daily hand-holding.${MORE}`,
+    text: `*How does Revibe work?*\n\nEvery plan is personal, so our team explains exactly how it would work for you on a short call. Reply *6* and we will call you at a time that suits you.${MORE}`,
   }, { next: 'reply_faq' });
   add('faq_a2', 'send_text', 'FAQ 2: fee', {
-    text: `*What is the program fee?*\n\nWe have different options and fee structures based on your requirement — and *no hidden or recurring charges*, assured. Reply *6* and our team will call you to suggest the right plan and share any ongoing offers.${MORE}`,
+    text: `*What is the program fee?*\n\nThe fee depends on the plan that suits you. Our team will share all the details on a call. Reply *6* and we will call you.${MORE}`,
   }, { next: 'reply_faq' });
   add('faq_a3', 'send_text', 'FAQ 3: weight loss', {
-    text: `*How much weight can I lose?*\n\nWe give a money-back assurance of *15–30 kg* weight loss in 5 to 7 months, based on our previous client results. Our male clients generally lose 3–5 kg and female clients 2–4 kg a month — it depends on your starting weight, health conditions, consistency and gender.${MORE}`,
+    text: `*How much weight can I lose?*\n\nResults are different for every person, so we do not promise a number. Our team will talk through your goals with you on a call. Reply *6* and we will call you.${MORE}`,
   }, { next: 'reply_faq' });
   add('faq_a4', 'send_text', 'FAQ 4: diet', {
-    text: `*Will I have to follow a strict diet?*\n\nNever! After a full clinical assessment we make only minor changes to your simple, home-cooked meals — no fancy recipes or complicated diet plans. Your meal plan is customised to fix your health issues and your protein, fibre and carb needs.${MORE}`,
+    text: `*Will I have to follow a strict diet?*\n\nOur team will explain the food and daily-routine guidance on a call, based on your routine. Reply *6* and we will call you.${MORE}`,
   }, { next: 'reply_faq' });
   add('faq_a5', 'send_text', 'FAQ 5: workouts', {
-    text: `*Are the workouts live or recorded?*\n\nMonday to Friday we run *LIVE* Strength Training & Power Yoga sessions, which then stay in the LIVE section of our app for the next 5 days. So you can work out 24×7, at your own time, from home — no gym and no equipment needed.${MORE}`,
+    text: `*Are the workouts live or recorded?*\n\nOur team will explain how the sessions work on a call. Reply *6* and we will call you.${MORE}`,
   }, { next: 'reply_faq' });
   add('faq_retry', 'send_text', 'Ask for 1–6', { text: 'Please reply with a number from 1 to 6 so I can help you. 🙏' }, { next: 'reply_faq' });
   // No reply: back to their nurture (Stage D if they had the payment link).

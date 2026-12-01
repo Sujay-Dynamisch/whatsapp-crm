@@ -1047,6 +1047,14 @@ export function isMenuChoice(graph: JourneyGraph, wait: JourneyNode, text: strin
     const v = String(c.value ?? '').toLowerCase().trim();
     const label = String(c.label ?? '').toLowerCase().trim();
     if (!v) continue;
+    if (c.op === 'regex') {
+      try {
+        if (new RegExp(v, 'i').test(t)) return true;
+      } catch {
+        // invalid pattern: not a match
+      }
+      continue;
+    }
     if (/^\d+$/.test(v)) {
       if (new RegExp(`^${v}(\\D|$)`).test(t)) return true;
       continue;
