@@ -18,9 +18,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUnsubscribeText, UNSUBSCRIBE_TAG_NAME } from '@/lib/contacts/unsubscribe';
 import { markIfNotOnWhatsApp, UNDELIVERABLE_CODE } from '@/lib/contacts/not-on-whatsapp';
 
-/** Meta error codes where sending the same template again later can work. */
+/**
+ * Meta error codes where sending the same template again later can work.
+ * Not 131049 ("healthy ecosystem engagement", the per-user marketing cap):
+ * retrying it only adds refused attempts and counts against the account
+ * (Meta "Sending spam", Nov 2026). The run moves on to its next message; the
+ * content still goes out as plain text if the lead writes in (fallback).
+ */
 export const RETRYABLE_ERROR_CODES = new Set([
-  131049, // "not delivered to maintain healthy ecosystem engagement" (per-user marketing limit)
   131056, // too many messages to this user (pair rate limit)
   130429, // throughput rate limit
   131016, // service unavailable
@@ -314,6 +319,9 @@ export async function runJourneyRetries(
       .eq('next_retry_at', row.next_retry_at)
       .select('id');
     if (!claimed?.length) continue;
+    // Scheduled before a code stopped being retryable (e.g. 131049): drop the
+    // retry, keep the row open for the text fallback.
+    if (row.error_code === null || !RETRYABLE_ERROR_CODES.has(row.error_code)) continue;
 
     if (row.retry_until && Date.parse(row.retry_until) <= now.getTime()) {
       await resolve(db, [row.id], 'expired');
