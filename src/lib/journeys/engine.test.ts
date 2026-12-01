@@ -612,6 +612,7 @@ describe('inbound keyword trigger', () => {
 
 describe('journey message log, retries and fallbacks (migration 056)', () => {
   const ecosystem = { code: 131049, title: 'This message was not delivered to maintain healthy ecosystem engagement.', details: null };
+  const pairLimit = { code: 131056, title: 'Too many messages sent to this user.', details: null };
   const msgs = () => tables.journey_messages ?? [];
 
   it('logs each send with its Meta id and follows delivery status forward only', async () => {
@@ -625,11 +626,11 @@ describe('journey message log, retries and fallbacks (migration 056)', () => {
     expect(msgs()[0].status).toBe('read');
   });
 
-  it('131049 schedules a retry; the tick re-sends the same template and resolves the failed one', async () => {
+  it('131056 (pair rate limit) schedules a retry; the tick re-sends the same template and resolves the failed one', async () => {
     const j = journeyWith(nurtureGraph());
     await enrollContact(db(), j, 'c1', deps);
-    await applyJourneyMessageStatus(db(), 'wamid-1', 'failed', ecosystem, clock);
-    expect(msgs()[0]).toMatchObject({ status: 'failed', error_code: 131049, next_retry_at: minutes(240).toISOString() });
+    await applyJourneyMessageStatus(db(), 'wamid-1', 'failed', pairLimit, clock);
+    expect(msgs()[0]).toMatchObject({ status: 'failed', error_code: 131056, next_retry_at: minutes(240).toISOString() });
 
     clock = minutes(30);
     await runJourneyTick(db(), deps);
@@ -649,13 +650,20 @@ describe('journey message log, retries and fallbacks (migration 056)', () => {
     const j = journeyWith(nurtureGraph());
     await enrollContact(db(), j, 'c1', deps);
     msgs()[0].retry_until = minutes(100_000).toISOString(); // keep it inside its retry window
-    await applyJourneyMessageStatus(db(), 'wamid-1', 'failed', ecosystem, clock);
+    await applyJourneyMessageStatus(db(), 'wamid-1', 'failed', pairLimit, clock);
     clock = minutes(60);
     await runJourneyTick(db(), deps); // reply timeout → waits 1 day
     clock = minutes(60 + 24 * 60);
     await runJourneyTick(db(), deps); // reminder sent (newer message), retry due too
     expect(msgs().find((m) => m.node_id === 'welcome')).toMatchObject({ resolved: 'superseded' });
     expect(sent.filter((s) => s.startsWith('template:welcome'))).toHaveLength(1);
+  });
+
+  it('131049 (per-user marketing cap) is never retried; the row stays open for the text fallback', async () => {
+    await enrollContact(db(), journeyWith(nurtureGraph()), 'c1', deps);
+    await applyJourneyMessageStatus(db(), 'wamid-1', 'failed', ecosystem, clock);
+    expect(msgs()[0]).toMatchObject({ status: 'failed', error_code: 131049, next_retry_at: null });
+    expect(msgs()[0].resolved ?? null).toBeNull();
   });
 
   it('re-sends an undelivered template as text when the customer writes, without consuming the reply', async () => {
@@ -698,7 +706,8 @@ describe('journey message log, retries and fallbacks (migration 056)', () => {
     expect(metaErrorCode('(#132001) Template name does not exist')).toBe(132001);
     expect(metaErrorCode('[131049] not delivered')).toBe(131049);
     expect(metaErrorCode('Meta API error: 500')).toBeNull();
-    const base = { kind: 'template' as const, attempt: 1, errorCode: 131049, now: T0 };
+    const base = { kind: 'template' as const, attempt: 1, errorCode: 131056, now: T0 };
+    expect(planRetry({ ...base, errorCode: 131049, retryUntil: null })).toBeNull(); // marketing cap: never retried
     expect(planRetry({ ...base, retryUntil: null })).toBe(minutes(240).toISOString());
     expect(planRetry({ ...base, retryUntil: minutes(120).toISOString() })).toBeNull();
     expect(planRetry({ ...base, attempt: 3, retryUntil: null })).toBeNull();

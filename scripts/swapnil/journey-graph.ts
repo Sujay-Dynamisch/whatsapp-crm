@@ -277,18 +277,26 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('t3_checkin', 'send_template', 'Post-webinar follow-up (utility)', tpl(CHECKIN_TEMPLATE, [NAME, S('date_text')]), { next: 'reply_checkin' });
   // late_taps: a check-in button tapped after the run moved on (e.g. two
   // buttons back to back) resumes here, so every tap gets its reply.
-  add('reply_checkin', 'wait_for_reply', 'Wait for follow-up reply', { amount: 24, unit: 'hours', late_taps: true }, { replied: 'mark_checkin', timeout: 'auto_reinvited' });
+  add('reply_checkin', 'wait_for_reply', 'Wait for follow-up reply', { amount: 24, unit: 'hours', late_taps: true }, { replied: 'mark_checkin', timeout: 'silent_check' });
   add('mark_checkin', 'set_variable', 'Mark: answered the follow-up', { assignments: [{ key: 'menu_replied', value: 'yes' }] }, { next: 'checkin_pick' });
   // Also understands the old check-in's buttons (late taps on earlier runs).
+  // Plain cases (no regex) so every app version reads them. Typed numbers
+  // follow the template body; the approved template's buttons are
+  // Ready to Join / Want to see testimonials / Couldn't attend / Request a callback.
   add('checkin_pick', 'switch', 'Follow-up choice', { value: lc, cases: [
-    { op: 'regex', value: '^1|attended', label: '1 I attended' },
-    { op: 'regex', value: '^2|missed|attend', label: '2 I missed it' },
-    { op: 'regex', value: '^3|question', label: '3 I have a question' },
-    { op: 'regex', value: '^4|call', label: '4 Please call me' },
-    { op: 'contains', value: 'join', label: 'Ready to Join (old button)' },
-    { op: 'contains', value: 'testimon', label: 'Testimonials (old button)' },
+    { op: 'starts_with', value: '1', label: '1 I attended' },
+    { op: 'starts_with', value: '2', label: '2 I missed it' },
+    { op: 'starts_with', value: '3', label: '3 I have a question' },
+    { op: 'starts_with', value: '4', label: '4 Please call me' },
+    { op: 'contains', value: 'attended', label: 'I attended' },
+    { op: 'contains', value: 'attend', label: "Couldn't attend" },
+    { op: 'contains', value: 'question', label: 'I have a question' },
+    { op: 'contains', value: 'call', label: 'Request a callback' },
+    { op: 'contains', value: 'join', label: 'Ready to Join' },
+    { op: 'contains', value: 'testimon', label: 'Want to see testimonials' },
   ] }, {
-    case_0: 'next_steps', case_1: 'set_reschedule', case_2: 'faq', case_3: 'callback_on', case_4: 'pay_link', case_5: 'testimonials',
+    case_0: 'next_steps', case_1: 'set_reschedule', case_2: 'faq', case_3: 'callback_on', case_4: 'next_steps',
+    case_5: 'set_reschedule', case_6: 'faq', case_7: 'callback_on', case_8: 'pay_link', case_9: 'testimonials',
     default: 'checkin_retry',
   });
   add('checkin_retry', 'send_text', 'Ask for 1-4', { text: 'Please reply with 1, 2, 3 or 4 so we can help you. 🙏' }, { next: 'reply_checkin' });
@@ -298,11 +306,14 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
     text: `Great to hear, ${NAME}! 🎉\n\nWhat would you like to do next?`,
     buttons: [{ title: 'Ready to Join' }, { title: 'See testimonials' }, { title: 'Request a callback' }],
   }, { next: 'reply_menu' });
-  add('reply_menu', 'wait_for_reply', 'Wait for menu reply', { amount: 24, unit: 'hours' }, { replied: 'mark_menu', timeout: 'auto_reinvited' });
+  add('reply_menu', 'wait_for_reply', 'Wait for menu reply', { amount: 24, unit: 'hours' }, { replied: 'mark_menu', timeout: 'silent_check' });
 
   // No response → send the next webinar link once and re-enter the
   // reminder loop; still nothing after that → nurture, by where they
   // dropped off (see the header).
+  // Meta "Sending spam" (Nov 2026): a lead who never replied gets no
+  // automatic re-invite — straight to the short Stage A (2 follow-ups).
+  add('silent_check', 'condition', 'Replied since registering?', { kind: 'replied', since: 'start' }, { yes: 'auto_reinvited', no: 'a_slot' });
   add('auto_reinvited', 'condition', 'Already re-invited?', isYes('{{ vars.auto_reinvite }}'), { yes: 'menu_cold', no: 'set_auto_reinvite' });
   add('set_auto_reinvite', 'set_variable', 'Re-invite (no response)', {
     assignments: [{ key: 'auto_reinvite', value: 'yes' }, { key: 'reschedule', value: 'yes' }],
@@ -507,11 +518,11 @@ return { route: 'nurture' };`,
   // ---------- 15-day alternate-day nurture (11 AM IST) → CLOSED-LOST ----------
   //   x_slot → x_wait (until the slot; a reply leaves the nurture)
   //     → loop_x: each → [a_next] → x_send → x_slot …   done → closed_lost
-  const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string) => {
+  const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 8) => {
     add(`${key}_slot`, 'code', `Stage ${key.toUpperCase()}: next 11 AM slot`, { code: nurtureSlotCode(key) }, { success: `${key}_wait`, error: `${key}_wait` });
     add(`${key}_wait`, 'wait_for_reply', `Stage ${key.toUpperCase()}: wait for 11 AM (or a reply)`,
       { amount: 2, unit: 'days', until: `{{ nodes.${key}_slot.at }}` }, { replied: onReply, timeout: `loop_${key}` });
-    add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: 8 }, { each: pre ?? `${key}_send`, done: 'tag_lost' });
+    add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: sends }, { each: pre ?? `${key}_send`, done: 'tag_lost' });
     // No session scheduled yet → skip today's nurture send (never advertise a session that doesn't exist).
     if (pre) {
       add(pre, 'code', 'Next webinar (IST)', { code: scheduleCode(true) }, { success: `${pre}_q` });
@@ -520,7 +531,7 @@ return { route: 'nurture' };`,
     add(`${key}_send`, 'send_template', template, tpl(template, params, `{{ nodes.${key}_slot.retry_until }}`), { next: `${key}_slot` });
   };
   stage('a', 'pre-webinar dropout', 'sg_nurture_prewebinar',
-    [NAME, '{{ nodes.a_next.date_text }}', '{{ nodes.a_next.time_text }}', '{{ nodes.a_next.link }}'], 'mark_menu', 'a_next');
+    [NAME, '{{ nodes.a_next.date_text }}', '{{ nodes.a_next.time_text }}', '{{ nodes.a_next.link }}'], 'mark_menu', 'a_next', 2);
   stage('b', 'post check-in cold', 'sg_nurture_postwebinar', [NAME], 'mark_menu');
   stage('c', 'conversion menu cold', 'sg_nurture_coldlead', [NAME], 'mark_menu');
   // Testimonial Nurture (was Payment Nurture): no link in the nurture
