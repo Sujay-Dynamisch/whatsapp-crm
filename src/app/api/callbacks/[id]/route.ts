@@ -14,7 +14,7 @@ import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/acco
 import { hasMinRole } from '@/lib/auth/roles';
 import { UUID_RE } from '@/lib/journeys/api';
 import { handleNoAnswer } from '@/lib/callbacks/followups';
-import { accountPaymentLink, generalTemplateApproved, logCallbackEvent } from '@/lib/callbacks/timeline';
+import { accountPaymentLink, paymentTemplateApproved, logCallbackEvent } from '@/lib/callbacks/timeline';
 import { TrashError, trashCallback } from '@/lib/trash/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { liveJourneyDeps } from '@/lib/journeys/dispatch';
@@ -114,7 +114,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
     const admin = supabaseAdmin();
     const lastIn = Date.parse(String((conv as { last_customer_message_at?: string } | null)?.last_customer_message_at ?? ''));
-    const [link, templateOk] = await Promise.all([accountPaymentLink(admin, accountId), generalTemplateApproved(admin, accountId)]);
+    const [link, templateOk] = await Promise.all([accountPaymentLink(admin, accountId), paymentTemplateApproved(admin, accountId)]);
 
     return NextResponse.json({
       request: { ...req, caller_name: nameOf(req.assigned_caller_id) },

@@ -329,6 +329,7 @@ describe('graph', () => {
       sg_webinar_session_reminder: 5,
       sg_webinar_followup: 2,
       sg_webinar_session_rebooked: 4,
+      sg_webinar_reinvite: 4,
       // Not in the PDF: Webinar Schedule "session changed" (097).
       sg_webinar_session_changed: 4,
       // Also the Stage D (Testimonial Nurture) template since 087.
@@ -466,7 +467,9 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
     await register('2026-11-02 10:00');
     await reply('ok', '2026-11-02 10:05');
     await runUntil('2026-11-05 00:00');
-    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+    // Automatic re-invite = Marketing template (not the Utility "as requested" one).
+    expect(templates('sg_webinar_reinvite')).toHaveLength(1);
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(0);
   });
 
   it('replied to Msg 1 but never answered the check-in → Stage B (sg_nurture_postwebinar)', async () => {
@@ -490,8 +493,8 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
       'Tue 03 14:00 sg_webinar_session_reminder',
       'Tue 03 19:00 sg_webinar_session_reminder',
       'Wed 04 07:00 sg_webinar_followup',
-      // No answer → the automatic re-invite (once), then nurture.
-      'Thu 05 07:00 sg_webinar_session_rebooked',
+      // No answer → the automatic re-invite (once, Marketing), then nurture.
+      'Thu 05 07:00 sg_webinar_reinvite',
       'Thu 05 14:00 sg_webinar_session_reminder',
       'Thu 05 19:00 sg_webinar_session_reminder',
       'Fri 06 07:00 sg_webinar_followup',

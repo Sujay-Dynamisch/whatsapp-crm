@@ -61,6 +61,11 @@ export function MessageVolumeCard({ data }: { data: DashboardOverview | null }) 
     [averageLabel]: Math.round((count / days) * 10) / 10,
   }))
 
+  // Wide enough for the largest tick ("1,250" was clipped to "250" at 36px).
+  const axisWidth = (max: number) => Math.max(36, format.number(Math.ceil(max * 1.25)).length * 7 + 10)
+  const timeAxisWidth = axisWidth(Math.max(0, ...series.map((p) => p.incoming + p.outgoing)))
+  const hoursAxisWidth = axisWidth(Math.max(0, ...hoursData.map((p) => Number(p[averageLabel]) || 0)))
+
   const busiestLabel = busiest
     ? byHour
       ? hourLabel(bucketDate(busiest.t).getHours())
@@ -124,7 +129,7 @@ export function MessageVolumeCard({ data }: { data: DashboardOverview | null }) 
                 categories={[incomingLabel, outgoingLabel]}
                 colors={['teal', 'violet']}
                 type="stacked"
-                yAxisWidth={36}
+                yAxisWidth={timeAxisWidth}
                 legendPosition="right"
                 valueFormatter={(v) => format.number(v)}
               />
@@ -135,7 +140,7 @@ export function MessageVolumeCard({ data }: { data: DashboardOverview | null }) 
                 index="label"
                 categories={[averageLabel]}
                 colors={['teal']}
-                yAxisWidth={36}
+                yAxisWidth={hoursAxisWidth}
                 showLegend={false}
                 valueFormatter={(v) => format.number(v, { maximumFractionDigits: 1 })}
               />

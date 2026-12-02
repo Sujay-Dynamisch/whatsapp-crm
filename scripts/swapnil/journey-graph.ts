@@ -257,11 +257,17 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('t6_changed', 'send_template', 'Session changed (new date)',
     tpl('sg_webinar_session_changed', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'clear_moved' });
   add('clear_moved', 'set_variable', 'Clear "moved"', { assignments: [{ key: 'moved', value: 'no' }, { key: 'move_target', value: '' }] }, { next: 'msg2_due' });
-  add('is_reinvite', 'condition', 'Re-invite?', isYes('{{ vars.reschedule }}'), { yes: 't4_reinvite', no: 't1_confirm' });
+  add('is_reinvite', 'condition', 'Re-invite?', isYes('{{ vars.reschedule }}'), { yes: 'reinvite_kind', no: 't1_confirm' });
+  // Who asked for it decides the template category (Meta policy): the lead
+  // asked ("I missed it") → Utility "as requested"; automatic re-invite after
+  // silence → Marketing sg_webinar_reinvite.
+  add('reinvite_kind', 'condition', 'Automatic re-invite?', { kind: 'expression', left: '{{ vars.reinvite_kind }}', op: 'equals', right: 'auto' }, { yes: 't4_auto_reinvite', no: 't4_reinvite' });
+  add('t4_auto_reinvite', 'send_template', 'Next webinar invite (automatic, Marketing)',
+    tpl('sg_webinar_reinvite', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'msg2_due' });
   add('t1_confirm', 'send_template', 'Msg 1 Confirmation + webinar link',
     tpl('sg_registration_confirmed', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'tag_registered' });
   add('tag_registered', 'add_tag', 'Tag: webinar_registered', { tag_id: tag.webinar_registered }, { next: 'msg2_due' });
-  add('t4_reinvite', 'send_template', 'Send next webinar link',
+  add('t4_reinvite', 'send_template', 'Next webinar link (asked for, Utility)',
     tpl('sg_webinar_session_rebooked', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'msg2_due' });
   add('msg2_due', 'condition', 'Msg 2 still ahead?', isYes(S('msg2_due')), { yes: 'wait_msg2', no: 'wait_msg3' });
   add('wait_msg2', 'wait', 'Wait until Msg 2 (2 PM / 11 AM)', { amount: 1, unit: 'hours', until: S('msg2_iso') }, { next: 't2_msg2' });
@@ -316,7 +322,7 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('silent_check', 'condition', 'Replied since registering?', { kind: 'replied', since: 'start' }, { yes: 'auto_reinvited', no: 'a_slot' });
   add('auto_reinvited', 'condition', 'Already re-invited?', isYes('{{ vars.auto_reinvite }}'), { yes: 'menu_cold', no: 'set_auto_reinvite' });
   add('set_auto_reinvite', 'set_variable', 'Re-invite (no response)', {
-    assignments: [{ key: 'auto_reinvite', value: 'yes' }, { key: 'reschedule', value: 'yes' }],
+    assignments: [{ key: 'auto_reinvite', value: 'yes' }, { key: 'reschedule', value: 'yes' }, { key: 'reinvite_kind', value: 'auto' }],
   }, { next: 'schedule' });
   add('menu_cold', 'condition', 'Answered the menu before?', isYes('{{ vars.menu_replied }}'), { yes: 'c_slot', no: 'ever_replied' });
   add('ever_replied', 'condition', 'Replied since registering?', { kind: 'replied', since: 'start' }, { yes: 'b_slot', no: 'a_slot' });
@@ -461,7 +467,7 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('t5_retry', 'send_text', 'Ask for 1–2', { text: 'Please reply 1 to join Revibe or 2 to request a callback from my team. 🙏' }, { next: 'reply_t5' });
 
   // Attend again → next webinar link → reminder loop.
-  add('set_reschedule', 'set_variable', 'Mark re-invite', { assignments: [{ key: 'reschedule', value: 'yes' }] }, { next: 'schedule' });
+  add('set_reschedule', 'set_variable', 'Mark re-invite', { assignments: [{ key: 'reschedule', value: 'yes' }, { key: 'reinvite_kind', value: 'asked' }] }, { next: 'schedule' });
 
   // Request callback → human handoff (automation stops; sales marks paid / lost).
   // Callback requests switched off for the account (system admin) → no

@@ -4,8 +4,9 @@
 // logCallbackEvent — best effort; a failed log never breaks the action.
 // sendCallbackPaymentLink — the team sends the payment link from a
 //   callback card. Inside WhatsApp's 24h window it goes as the same text
-//   the journey sends; outside it, through the approved Utility template
-//   sg_general_update (if the account has it). It is recorded like a
+//   the journey sends; outside it, through the approved MARKETING template
+//   sg_nurture_payment (a payment link is sales content — sending it in a
+//   Utility template breaks Meta's template-category rules). Recorded like a
 //   customer-requested link (payment_link_state), so the journey's
 //   automatic link stays at most once, and the lead gets the
 //   payment_link_sent tag.
@@ -46,7 +47,8 @@ export async function logCallbackEvent(
   }
 }
 
-const GENERAL_TEMPLATE = 'sg_general_update';
+/** Marketing template: {{1}} name, {{2}} payment link. */
+const PAYMENT_TEMPLATE = 'sg_nurture_payment';
 const WINDOW_MS = 24 * 3600_000;
 
 /** The payment link set in the account's live journey ("Settings (edit me)" step). */
@@ -65,12 +67,12 @@ export async function accountPaymentLink(db: SupabaseClient, accountId: string):
   return null;
 }
 
-export async function generalTemplateApproved(db: SupabaseClient, accountId: string): Promise<boolean> {
+export async function paymentTemplateApproved(db: SupabaseClient, accountId: string): Promise<boolean> {
   const { data } = await db
     .from('message_templates')
     .select('status')
     .eq('account_id', accountId)
-    .eq('name', GENERAL_TEMPLATE)
+    .eq('name', PAYMENT_TEMPLATE)
     .limit(1)
     .maybeSingle();
   return String(data?.status ?? '').toUpperCase() === 'APPROVED';
@@ -124,17 +126,17 @@ export async function sendCallbackPaymentLink(
     });
     via = 'text';
   } else {
-    if (!(await generalTemplateApproved(db, args.accountId))) {
-      throw new PaymentLinkError('The lead has not messaged in the last 24 hours, so WhatsApp needs an approved template (sg_general_update) to send the link.');
+    if (!(await paymentTemplateApproved(db, args.accountId))) {
+      throw new PaymentLinkError('The lead has not messaged in the last 24 hours, so WhatsApp needs the approved payment template (sg_nurture_payment) to send the link.');
     }
     await engineSendTemplate({
       accountId: args.accountId,
       userId: args.userId,
       conversationId,
       contactId,
-      templateName: GENERAL_TEMPLATE,
+      templateName: PAYMENT_TEMPLATE,
       language: 'en_US',
-      params: [name, `Here is your payment link to join Revibe: ${link}`],
+      params: [name, link],
     });
     via = 'template';
   }
