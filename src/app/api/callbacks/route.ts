@@ -46,6 +46,10 @@ async function withNames(supabase: Awaited<ReturnType<typeof getCurrentAccount>>
     return {
       ...r,
       contacts: undefined,
+      // How many times the customer asked for a call (the first ask + each
+      // definite repeat the AI recorded, 110). The raw evidence stays server-side.
+      evidence: undefined,
+      asked_times: 1 + ((Array.isArray(r.evidence) ? r.evidence : []) as { definite?: boolean }[]).filter((e) => e?.definite).length,
       contact_name: c?.name ?? null,
       contact_phone: c?.phone ?? null,
       not_on_whatsapp: noWa.has(r.contact_id as string),
@@ -72,7 +76,7 @@ export async function GET(request: Request) {
       let q = supabase
         .from('callback_requests')
         .select(
-          `id, contact_id, conversation_id, status, source, note, requested_at, handled_at, handled_by, no_answer_count, priority, source_kind, assigned_caller_id, ai_meta, note_by, note_at${extra}, contacts${search ? '!inner' : ''}(name, phone)`,
+          `id, contact_id, conversation_id, status, source, note, requested_at, handled_at, handled_by, no_answer_count, priority, source_kind, assigned_caller_id, ai_meta, evidence, note_by, note_at${extra}, contacts${search ? '!inner' : ''}(name, phone)`,
           { count: offset === 0 ? 'exact' : undefined }
         )
         .eq('account_id', accountId)

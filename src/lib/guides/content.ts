@@ -210,7 +210,7 @@ export const GUIDES: Record<string, Guide> = {
       {
         title: 'Labels on a card',
         items: [
-          { label: '🔥 Customer asked for a call', tone: 'amber', text: 'Priority — call these first. It stops being Priority once you tap Spoke to them or All done, or add a note (Didn\x27t pick up keeps it Priority). If the customer asks again, it becomes Priority again.' },
+          { label: '🔥 Customer asked for a call', tone: 'amber', text: 'Priority — call these first. It stops being Priority once you tap Spoke to them or All done, or add a note (Didn\x27t pick up keeps it Priority). If the customer asks again (even with a new time), it moves back to the top, back to waiting, with the new time and ×2, ×3 … showing how many times they asked.' },
           { label: '⏰ Waiting 2+ hours', tone: 'rose', text: 'Nobody has called yet and they asked more than 2 hours ago.' },
           { label: '📅 Call at …', tone: 'sky', text: 'The time the customer asked to be called. Turns red when it is time.' },
           { label: 'Asked in chat', tone: 'violet', text: 'The customer wrote “call me” in a message and the AI noticed it. Shows the time they asked for, if any.' },
