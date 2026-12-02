@@ -5,7 +5,7 @@
 // undeliverable": no WhatsApp on the number, or a very old app). Such a
 // lead kept getting journey messages that always failed. One source of
 // truth, used everywhere:
-//   * detect:   the 2nd 131026 failure for a contact who never had a
+//   * detect:   the FIRST 131026 failure for a contact who never had a
 //               message delivered / read and never wrote to us → the
 //               'not_on_whatsapp' tag; their live journey runs stop.
 //   * respect:  the engine stops any run on that tag (like STOP); the
@@ -22,8 +22,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export const NOT_ON_WHATSAPP_TAG = 'not_on_whatsapp';
 /** Meta: message undeliverable (not a WhatsApp number / outdated app). */
 export const UNDELIVERABLE_CODE = 131026;
-/** Failures before we decide (one odd failure is not enough). */
-export const UNDELIVERABLE_THRESHOLD = 2;
+/**
+ * Failures before we decide. 1: WhatsApp offers no way to check a number
+ * before sending, so the first "undeliverable" is the earliest signal — stop
+ * right there instead of sending a second message into the void. A number
+ * that was ever reached (delivered / read, or wrote to us) is never tagged.
+ */
+export const UNDELIVERABLE_THRESHOLD = 1;
 export const NOT_ON_WHATSAPP_REASON = 'Number not on WhatsApp';
 
 async function tagId(db: SupabaseClient, accountId: string, create: boolean): Promise<string | null> {

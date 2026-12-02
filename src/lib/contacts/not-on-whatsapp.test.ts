@@ -46,9 +46,9 @@ function fakeDb(t: Record<string, Row[]>) {
 const failed = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, contact_id: 'c1', status: 'failed', error_code: 131026 }));
 
 describe('markIfNotOnWhatsApp', () => {
-  it('tags after the 2nd undeliverable failure and stops the waiting run', async () => {
+  it('tags after the first undeliverable failure and stops the waiting run', async () => {
     const t: Record<string, Row[]> = {
-      journey_messages: failed(2),
+      journey_messages: failed(1),
       accounts: [{ id: 'a', owner_user_id: 'o' }],
       journey_enrollments: [{ id: 'r1', contact_id: 'c1', status: 'waiting' }],
     };
@@ -58,8 +58,8 @@ describe('markIfNotOnWhatsApp', () => {
     expect(t.journey_messages.every((m) => m.resolved === 'dismissed')).toBe(true);
   });
 
-  it('one failure is not enough', async () => {
-    expect(await markIfNotOnWhatsApp(fakeDb({ journey_messages: failed(1) }), 'a', 'c1')).toBe(false);
+  it('no undeliverable failure → not tagged', async () => {
+    expect(await markIfNotOnWhatsApp(fakeDb({ journey_messages: failed(0) }), 'a', 'c1')).toBe(false);
   });
 
   it('never tags a number that was reached before (delivered message)', async () => {

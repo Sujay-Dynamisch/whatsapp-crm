@@ -242,7 +242,7 @@ export const GUIDES: Record<string, Guide> = {
       {
         title: 'Not on WhatsApp (tab at the top)',
         items: [
-          { label: 'Who is here', tone: 'muted', text: 'Leads whose number has no WhatsApp: WhatsApp said "undeliverable" twice and they never wrote to us. Their WhatsApp messages are stopped.' },
+          { label: 'Who is here', tone: 'muted', text: 'Leads whose number has no WhatsApp: WhatsApp said "undeliverable" to our first message and they never wrote to us. Their WhatsApp messages are stopped.' },
           { label: 'What to do', text: 'Call them, ask for their WhatsApp number, type it in, choose where the messages should start, then tap Save & start.' },
           { label: 'Automatic', text: 'If the number ever writes to us on WhatsApp, it leaves this list by itself.' },
         ],
