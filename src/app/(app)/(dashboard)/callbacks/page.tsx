@@ -73,6 +73,8 @@ interface CallbackRequest {
   scheduled_for?: string | null;
   contact_name: string | null;
   contact_phone: string | null;
+  /** How many times the customer asked for a call (110). */
+  asked_times?: number;
   /** Number has no WhatsApp — phone only (not-on-whatsapp.ts). */
   not_on_whatsapp?: boolean;
 }
@@ -497,6 +499,7 @@ export default function CallbacksPage() {
               {priority && (
                 <span className={cn(chip, 'bg-amber-500 text-white')}>
                   <Flame className="h-3.5 w-3.5" aria-hidden /> Customer asked for a call
+                  {(r.asked_times ?? 1) > 1 && <b className="ml-0.5">×{r.asked_times}</b>}
                 </span>
               )}
               {overdue && (
