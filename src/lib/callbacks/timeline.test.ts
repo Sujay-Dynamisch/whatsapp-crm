@@ -59,7 +59,7 @@ beforeEach(() => {
     callback_requests: [{ id: 'cb1', account_id: 'acct', contact_id: 'c1', conversation_id: 'conv1', contacts: { name: 'Priya' } }],
     journeys: [{ account_id: 'acct', status: 'active', graph: graph('razorpay.me/@revibe') }],
     conversations: [{ id: 'conv1', last_customer_message_at: new Date(Date.now() - 3600_000).toISOString() }],
-    message_templates: [{ account_id: 'acct', name: 'sg_general_update', status: 'APPROVED' }],
+    message_templates: [{ account_id: 'acct', name: 'sg_nurture_payment', status: 'APPROVED' }],
     tags: [{ id: 'tag-pl', account_id: 'acct', name: 'payment_link_sent' }],
   };
 });
@@ -82,13 +82,13 @@ describe('Send payment link from a callback card', () => {
     expect(inserted.callback_events?.[0]).toMatchObject({ kind: 'payment_link', value: 'text', detail: 'razorpay.me/@revibe', actor_id: 'u1' });
   });
 
-  it('window closed: sends the approved sg_general_update template with name + link', async () => {
+  it('window closed: sends the approved Marketing sg_nurture_payment template with name + link', async () => {
     tables.conversations = [{ id: 'conv1', last_customer_message_at: new Date(Date.now() - 3 * 864e5).toISOString() }];
     const r = await sendCallbackPaymentLink(db(), args);
     expect(r.via).toBe('template');
     expect(sendText).not.toHaveBeenCalled();
     expect(sendTemplate).toHaveBeenCalledWith(
-      expect.objectContaining({ templateName: 'sg_general_update', params: ['Priya', 'Here is your payment link to join Revibe: razorpay.me/@revibe'] })
+      expect.objectContaining({ templateName: 'sg_nurture_payment', params: ['Priya', 'razorpay.me/@revibe'] })
     );
     expect(inserted.callback_events?.[0]).toMatchObject({ value: 'template' });
   });

@@ -258,7 +258,7 @@ export const GUIDES: Record<string, Guide> = {
     ],
     tips: [
       'If the same person asks again after Done, the request opens again automatically.',
-      'Send payment link uses a normal message if they wrote in the last 24 hours, otherwise the approved “general update” template.',
+      'Send payment link uses a normal message if they wrote in the last 24 hours, otherwise the approved payment template (sg_nurture_payment).',
       'Callers see only their own leads’ requests.',
     ],
     tags: true,

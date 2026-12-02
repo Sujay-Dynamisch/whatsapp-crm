@@ -241,8 +241,8 @@ export function CallbackDetailsSheet({
                     : pay.windowOpen
                       ? 'The lead messaged in the last 24 hours — the link goes as a normal WhatsApp message.'
                       : pay.templateOk
-                        ? 'The lead has not messaged in 24 hours — the link goes through the approved "general update" template.'
-                        : 'The lead has not messaged in 24 hours and the "general update" template is not approved — sending will fail.'}
+                        ? 'The lead has not messaged in 24 hours — the link goes through the approved payment template (sg_nurture_payment).'
+                        : 'The lead has not messaged in 24 hours and the payment template (sg_nurture_payment) is not approved — sending will fail.'}
                   {pay.sentCount > 0 && ` Already sent ${pay.sentCount} time${pay.sentCount === 1 ? '' : 's'} from here.`}
                 </p>
               )}
