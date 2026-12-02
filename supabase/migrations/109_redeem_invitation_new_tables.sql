@@ -7,6 +7,10 @@
 -- rows could have been deleted. Same function as 091, two tables added.
 -- ============================================================
 
+-- Resolve the table names (account_invitations%ROWTYPE …) while the
+-- function is validated, whatever the SQL editor's default search_path is.
+SET search_path = public;
+
 CREATE OR REPLACE FUNCTION public.redeem_invitation(
   p_token_hash TEXT
 ) RETURNS UUID
@@ -16,7 +20,7 @@ SET search_path = public
 AS $$
 DECLARE
   v_caller_id UUID := auth.uid();
-  v_inv account_invitations%ROWTYPE;
+  v_inv public.account_invitations%ROWTYPE;
   v_old_account_id UUID;
   v_old_account_owner UUID;
   v_has_other_members BOOLEAN;

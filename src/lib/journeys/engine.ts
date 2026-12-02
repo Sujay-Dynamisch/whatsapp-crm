@@ -51,6 +51,7 @@ import { accountHasFeature } from '@/lib/features-server';
 import { resolveTemplateRow, templateContentText } from '@/lib/whatsapp/template-body';
 import { fetchAll } from '@/lib/supabase/fetch-all';
 import { NOT_ON_WHATSAPP_REASON, NOT_ON_WHATSAPP_TAG } from '@/lib/contacts/not-on-whatsapp';
+import { BOT_REASON, BOT_TAG } from '@/lib/contacts/bot-detect';
 
 export interface JourneyRow {
   id: string;
@@ -550,6 +551,7 @@ async function stopReason(
       const name = tag?.name?.trim() ?? '';
       if (name.toLowerCase() === 'unsubscribe') return 'Contact opted out (unsubscribe tag)';
       if (name.toLowerCase() === NOT_ON_WHATSAPP_TAG) return NOT_ON_WHATSAPP_REASON;
+      if (name.toLowerCase() === BOT_TAG) return BOT_REASON;
     }
     // A paying lead (conversion, migration 104) finished the journey: the
     // run ends 'completed', not 'exited', so every page counts it the same.
