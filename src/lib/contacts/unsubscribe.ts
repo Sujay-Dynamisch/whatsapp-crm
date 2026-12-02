@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Contact, Tag } from '@/types';
 import { addContactTagIfAbsent, removeContactTag } from './tag-write';
 import { NOT_ON_WHATSAPP_TAG } from './not-on-whatsapp';
+import { BOT_TAG } from './bot-detect';
 
 export const UNSUBSCRIBE_TAG_NAME = 'unsubscribe';
 
@@ -138,7 +139,7 @@ export async function getUnsubscribedContactIds(
     .from('tags')
     .select('id')
     .eq('account_id', accountId)
-    .or(`name.ilike.${UNSUBSCRIBE_TAG_NAME},name.ilike.${NOT_ON_WHATSAPP_TAG}`);
+    .or(`name.ilike.${UNSUBSCRIBE_TAG_NAME},name.ilike.${NOT_ON_WHATSAPP_TAG},name.ilike.${BOT_TAG}`);
 
   if (!tags?.length) return new Set();
 

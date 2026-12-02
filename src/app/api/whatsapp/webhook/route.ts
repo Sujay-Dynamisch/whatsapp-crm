@@ -40,6 +40,7 @@ import {
 } from '@/lib/whatsapp/template-webhook'
 import { isUnsubscribeText, tagContactAsUnsubscribed } from '@/lib/contacts/unsubscribe'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { checkAndMarkBot } from '@/lib/contacts/bot-detect'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -921,10 +922,17 @@ async function processMessage(
   // "not_on_whatsapp" mark (src/lib/contacts/not-on-whatsapp.ts).
   await clearNotOnWhatsApp(supabaseAdmin(), accountId, contactRecord.id);
 
+  // An automated number (business auto-reply / menu bot) answering our bot:
+  // no journey, flow, automation, callback detection or AI reply for it —
+  // otherwise the two bots message each other forever (src/lib/contacts/bot-detect.ts).
+  const isBot = await timed('bot_check', () =>
+    checkAndMarkBot(supabaseAdmin(), { accountId, contactId: contactRecord.id, conversationId: conversation.id })
+  );
+
   // Journeys (migration 050): any customer message resumes their "wait
   // for reply" steps; a button tap can also start a journey. Never throws.
   // When a journey handled it, its predefined reply answers — skip the AI.
-  const journeyHandled = await timed('journeys', () =>
+  const journeyHandled = isBot ? false : await timed('journeys', () =>
     dispatchJourneyInbound(supabaseAdmin(), {
       accountId,
       contactId: contactRecord.id,
@@ -952,7 +960,7 @@ async function processMessage(
   // no active flows take the runner's early-exit "no_match" path
   // basically for free (one indexed SELECT for the active run).
   // ============================================================
-  const flowResult = await timed('flows', () => dispatchInboundToFlows({
+  const flowResult = isBot ? { consumed: false } : await timed('flows', () => dispatchInboundToFlows({
     accountId,
     userId: configOwnerUserId,
     contactId: contactRecord.id,
@@ -1021,7 +1029,7 @@ async function processMessage(
   )[] = []
   // Content-level triggers are suppressed when a flow or a waiting
   // automation consumed the message — see the comment blocks above.
-  if (!contentConsumed) {
+  if (!contentConsumed && !isBot) {
     automationTriggers.push('new_message_received', 'keyword_match')
     // Interactive tap → fire the interactive_reply trigger too (only
     // meaningful when a button/list reply actually arrived). Enables
@@ -1067,7 +1075,7 @@ async function processMessage(
   // Typed callback requests (caller management, 087): only customer-typed
   // text; a keyword pre-check keeps the AI call off ordinary messages.
   // Gated per account, idempotent by message id, never throws.
-  if (message.type === 'text' && inboundText.trim()) {
+  if (!isBot && message.type === 'text' && inboundText.trim()) {
     await timed('callback_intent', () =>
       detectCallbackIntent(supabaseAdmin(), {
         accountId,
@@ -1086,7 +1094,7 @@ async function processMessage(
   // (same reason as the webhook dispatch below); `dispatchInboundToAiReply`
   // owns its eligibility gates + try/catch and never throws.
   // Images (e.g. a payment screenshot) and videos count too, caption or not.
-  if (!contentConsumed && !journeyHandled && (inboundText.trim() || message.type === 'image' || message.type === 'video')) {
+  if (!isBot && !contentConsumed && !journeyHandled && (inboundText.trim() || message.type === 'image' || message.type === 'video')) {
     await timed('ai_reply', () =>
       dispatchInboundToAiReply({
         accountId,

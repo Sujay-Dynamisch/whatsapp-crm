@@ -37,6 +37,7 @@ export const LEAD_TAGS: GuideItem[] = [
   { label: 'payment_link_sent', tone: 'primary', text: 'The payment link was sent — by the journey or by a team member. The journey will not send its automatic payment link again.' },
   { label: 'paid', tone: 'emerald', text: 'The person paid. All sales follow-ups stop for them.' },
   { label: 'manually_closed', tone: 'muted', text: 'A team member closed this lead by hand. Automatic messages stop.' },
+  { label: 'bot_detected', tone: 'violet', text: 'This number is an automatic reply bot (another business), not a person. Our journey and AI stop messaging it. Remove the tag if it is a real person.' },
   { label: 'closed_lost', tone: 'rose', text: 'The person said they are not interested, or stopped responding at the end of follow-ups. If they message again, the team is notified.' },
 ];
 
