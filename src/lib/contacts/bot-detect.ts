@@ -7,11 +7,11 @@
 //
 // Decided only on strong, combined evidence from the last 24h of typed
 // text in the conversation (button taps never count — people tap fast):
-//   * instant  — a long reply (40+ chars) within 2s of our message; nobody
-//                reads and types that fast. 3+ times = bot.
-//   * repeats  — the identical long text (20+ chars) again and again
-//                (auto-responders repeat themselves). 3+ = bot, or 2 + any
-//                other signal.
+//   * instant  — a long reply (40+ chars) within 2s of our message.
+//                Supporting evidence only: real people do reply that fast
+//                when they were already typing.
+//   * repeats  — the identical long text (20+ chars) 3+ times, and no
+//                message that looks human = a bot loop → tag the contact.
 //   * phrases  — auto-reply wording ("thank you for contacting us",
 //                "this is an automated message", "business hours" …):
 //                never enough alone; counts with instant / repeats.
@@ -32,21 +32,53 @@ const INSTANT_MS = 2_000;
 const INSTANT_MIN_CHARS = 40;
 const REPEAT_MIN_CHARS = 20;
 
+// Learned from the account's own inbound messages (Dec 2026: 55 auto-replies
+// in 17 conversations — English, Hindi, Bengali). Most are WhatsApp
+// Business's built-in greeting / away messages.
+/** Certain auto-replies (WhatsApp Business greeting / away / automated). */
+const CERTAIN_AUTO_REPLY: RegExp[] = [
+  // Greeting: "Thank you for contacting X! Please let us know how we can help you."
+  /thank(s| you) for (contacting|reaching out to|messaging)\b[\s\S]{0,160}(let us know how (we|i) can help|how (can|may) (we|i) help)/i,
+  // Away: "Thank you for your message. We're unavailable right now, but will respond as soon as possible."
+  // "Thank you for contacting Faraz Automobiles!" / "**Thank you for contacting X**" (a business name, not "me"/"us")
+  /thank(s| you) for (contacting|reaching out to) (?!me\b|us\b)[^\n!*]{2,60}(!|\*\*)/i,
+  /please leave (us )?(a |your )?message/i,
+  /(we|i)['’]?(re| am| are) (currently )?unavailable right now/i,
+  /will (respond|reply|get back)( to you)? as soon as possible/i,
+  /(this is an?|it['’]?s an?) (automated|auto[- ]?generated|automatic) (message|reply|response)/i,
+  /our systems are currently unavailable/i,
+  // Hindi: "आपका मैसेज मिल गया है। अभी मैं उपलब्ध नहीं हूँ"
+  /(मैसेज|संदेश) मिल गया/,
+  /अभी (मैं|हम) उपलब्ध नहीं/,
+  /(संपर्क|मैसेज|संदेश) (करने )?के लिए (धन्यवाद|शुक्रिया)/,
+  // Bengali: "আপনার বার্তার জন্য ধন্যবাদ … এখন উপলব্ধ নেই"
+  /(বার্তার|মেসেজ|মেসেজ করার) জন্য (আপনাকে )?ধন্যবাদ/,
+  /এখন উপলব্ধ নেই/,
+];
+
+/** Auto-reply wording that a person might also write — supporting evidence only. */
 const AUTO_REPLY_PATTERNS: RegExp[] = [
+  ...CERTAIN_AUTO_REPLY,
   /thank(s| you) for (contacting|reaching out|your (message|enquiry|inquiry|interest)|messaging|writing)/i,
-  /we('| wi)ll (get back|respond|reply|revert|contact you)/i,
-  /(this is an?|it'?s an?) (automated|auto[- ]?generated|automatic) (message|reply|response)/i,
+  /we['’]?(ll| will) (get back|respond|reply|revert|contact you)/i,
   /\bauto[- ]?(reply|response|responder)\b/i,
   /\b(business|office|working|support) hours\b/i,
   /\b(currently|presently) (unavailable|away|closed|offline|out of (the )?office)\b/i,
   /\bout of (the )?office\b/i,
   /\bdo not reply to this\b/i,
   /please (select|choose|pick) (an?|one|the) (option|number)/i,
-  /\b(reply|type|press|send) (with )?(a )?(number|1|menu|hi|#)\b.{0,40}\b(option|menu|for)\b/i,
   /\bmain menu\b/i,
-  /\bpowered by\b/i,
-  /\b(pvt\.?|private) (ltd|limited)\b/i,
 ];
+
+/**
+ * A message that is certainly an automatic reply (WhatsApp Business greeting /
+ * away message, "this is an automated message" …). Our bot must not answer
+ * it — not the AI, not the journey — and it is not the lead replying.
+ */
+export function isCertainAutoReply(text: string | null | undefined): boolean {
+  const t = (text ?? '').trim();
+  return t.length >= 15 && CERTAIN_AUTO_REPLY.some((re) => re.test(t));
+}
 
 export function looksLikeAutoReply(text: string): boolean {
   return AUTO_REPLY_PATTERNS.some((re) => re.test(text));
@@ -100,14 +132,14 @@ export function scoreBot(messages: ChatMessage[], now = new Date()): BotVerdict 
   const repeats = Math.max(0, ...seen.values());
   // A business number with an auto-reply can still have a person behind it
   // ("Want to know your fee structure"): one human-looking message — not
-  // auto wording, not repeated, not instant — means it is NOT a bot.
-  const human = typed.filter((t) => !t.auto && !t.fast && (seen.get(t.key) ?? 0) < 2).length;
+  // auto wording, not repeated — means it is NOT a bot.
+  const human = typed.filter((t) => !t.auto && (seen.get(t.key) ?? 0) < 2).length;
   let reason: string | null = null;
   if (human > 0) return { bot: false, instant, repeats, phrases, reason };
-  if (instant >= 3) reason = `${instant} long replies within 2s of our messages`;
-  else if (repeats >= 3) reason = `the same message received ${repeats} times`;
-  else if (repeats >= 2 && (instant >= 1 || phrases >= 1)) reason = 'a repeated auto-reply';
-  else if (phrases >= 2 && instant >= 1) reason = 'auto-reply wording with instant replies';
+  // Tag the CONTACT only for a real loop. A greeting / away reply that comes
+  // once or twice is usually a business owner (a real lead) — their single
+  // auto-replies are just ignored (isCertainAutoReply), they are not blocked.
+  if (repeats >= 3) reason = `the same automatic message received ${repeats} times`;
   return { bot: reason !== null, instant, repeats, phrases, reason };
 }
 

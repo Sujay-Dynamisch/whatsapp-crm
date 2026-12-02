@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { looksLikeAutoReply, scoreBot, type ChatMessage } from './bot-detect';
+import { isCertainAutoReply, looksLikeAutoReply, scoreBot, type ChatMessage } from './bot-detect';
 
 const T0 = Date.parse('2026-12-02T10:00:00Z');
 const at = (s: number) => new Date(T0 + s * 1000).toISOString();
@@ -22,9 +22,9 @@ describe('scoreBot — bots', () => {
     expect(scoreBot(m, NOW)).toMatchObject({ bot: true, repeats: 3 });
   });
 
-  it('a repeated greeting (twice) with auto-reply wording', () => {
+  it('a greeting twice is NOT enough to block the contact (often a real business owner)', () => {
     const m = [us(0), them(300, GREETING), us(900), them(1200, GREETING)];
-    expect(scoreBot(m, NOW).bot).toBe(true);
+    expect(scoreBot(m, NOW).bot).toBe(false);
   });
 });
 
@@ -82,5 +82,34 @@ describe('looksLikeAutoReply', () => {
   });
   it('ordinary messages are not auto-replies', () => {
     for (const t of ['What is the fee?', 'I will join tonight', 'Please call me at 5 PM', 'Thank you so much!']) expect(looksLikeAutoReply(t)).toBe(false);
+  });
+});
+
+// Real auto-replies seen in the account's inbox (Dec 2026).
+describe('isCertainAutoReply — single messages our bot must not answer', () => {
+  it('WhatsApp Business greeting / away messages (English, Hindi, Bengali)', () => {
+    for (const t of [
+      'Thank you for contacting Shree Shyam Enterprises! Please let us know how we can help you.',
+      "Thank you for your message. We're unavailable right now, but will respond as soon as possible.",
+      'Thank you for your message. We’re unavailable right now, but will respond as soon as possible.',
+      'Thank you for contacting Airtel Broadband! Please leave your message.',
+      '💥💥💥Thank you for contacting Faraz Automobiles! 💥💥💥 Contact for each and every kind of spare parts',
+      'जय श्री कृष्णा **Thank you for contacting Sudarshana Profile Sheets**',
+      'Our systems are currently unavailable. Please try after sometime.',
+      '💚 KD Mishra | Health & Wellness Coach 🙏 आपका मैसेज मिल गया है। अभी मैं उपलब्ध नहीं हूँ',
+      'আপনার বার্তার জন্য ধন্যবাদ। কৌস্তভ এখন উপলব্ধ নেই, তবে যত দ্রুত সম্ভব তিনি সাড়া দেবেন।',
+    ]) expect(isCertainAutoReply(t), t).toBe(true);
+  });
+  it('things real people write are never treated as auto-replies', () => {
+    for (const t of [
+      'Thank you for contacting me!',
+      'Thank you so much, I will join tonight',
+      'Want to know your fee structure',
+      'I am also willing to join your programme',
+      'So mere pass rs nhi hain So mai fee k jankakri chahti hu',
+      'Please call me at 5 PM',
+      'ok',
+      'Thanks for the reminder',
+    ]) expect(isCertainAutoReply(t), t).toBe(false);
   });
 });

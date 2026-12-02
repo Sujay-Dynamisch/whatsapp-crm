@@ -16,6 +16,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { engineSendText } from '@/lib/flows/meta-send';
+import { BOT_TAG, isCertainAutoReply } from '@/lib/contacts/bot-detect';
+import { NOT_ON_WHATSAPP_TAG } from '@/lib/contacts/not-on-whatsapp';
 
 export interface ClaimedKeepalive {
   conversation_id: string;
@@ -27,11 +29,39 @@ export interface ClaimedKeepalive {
 
 export interface KeepaliveReport {
   claimed: number;
+  /** Not sent: the chat is with an automated number (bot / auto-reply). */
+  skipped?: number;
   sent: string[];
   failed: { conversationId: string; error: string }[];
 }
 
 type SendText = typeof engineSendText;
+
+/** The last thing the customer sent was an auto-reply, or the contact is a bot / not on WhatsApp. */
+async function isAutomatedChat(db: SupabaseClient, row: ClaimedKeepalive): Promise<boolean> {
+  try {
+    return await automatedChat(db, row);
+  } catch {
+    return false; // a failed check never blocks the normal keep-alive
+  }
+}
+
+async function automatedChat(db: SupabaseClient, row: ClaimedKeepalive): Promise<boolean> {
+  const { data: last } = await db
+    .from('messages')
+    .select('content_text')
+    .eq('conversation_id', row.conversation_id)
+    .eq('sender_type', 'customer')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (isCertainAutoReply(last?.content_text as string | null | undefined)) return true;
+  const { data: tags } = await db.from('contact_tags').select('tags(name)').eq('contact_id', row.contact_id);
+  return ((tags ?? []) as { tags?: { name?: string } | { name?: string }[] | null }[]).some((t) => {
+    const name = ((Array.isArray(t.tags) ? t.tags[0] : t.tags)?.name ?? '').toLowerCase();
+    return name === BOT_TAG || name === NOT_ON_WHATSAPP_TAG;
+  });
+}
 
 export async function runWindowKeepalive(
   db: SupabaseClient,
@@ -65,6 +95,14 @@ export async function runWindowKeepalive(
 
   for (const row of rows) {
     try {
+      // Never "keep alive" an automated number: its auto-reply re-opens the
+      // window and the check-in goes out again — a bot-to-bot loop
+      // (src/lib/contacts/bot-detect.ts). The claim stays, so it is skipped
+      // for this window.
+      if (await isAutomatedChat(db, row)) {
+        report.skipped = (report.skipped ?? 0) + 1;
+        continue;
+      }
       await send({
         accountId: row.account_id,
         userId: await ownerOf(row.account_id),
