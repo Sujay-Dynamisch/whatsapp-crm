@@ -257,16 +257,13 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('t6_changed', 'send_template', 'Session changed (new date)',
     tpl('sg_webinar_session_changed', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'clear_moved' });
   add('clear_moved', 'set_variable', 'Clear "moved"', { assignments: [{ key: 'moved', value: 'no' }, { key: 'move_target', value: '' }] }, { next: 'msg2_due' });
-  add('is_reinvite', 'condition', 'Re-invite?', isYes('{{ vars.reschedule }}'), { yes: 'reinvite_kind', no: 't1_confirm' });
-  // Who asked for it decides the template category (Meta policy): the lead
-  // asked ("I missed it") → Utility "as requested"; automatic re-invite after
-  // silence → Marketing sg_webinar_reinvite.
-  add('reinvite_kind', 'condition', 'Automatic re-invite?', { kind: 'expression', left: '{{ vars.reinvite_kind }}', op: 'equals', right: 'auto' }, { yes: 't4_auto_reinvite', no: 't4_reinvite' });
-  add('t4_auto_reinvite', 'send_template', 'Next webinar invite (automatic, Marketing)',
-    tpl('sg_webinar_reinvite', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'msg2_due' });
+  add('is_reinvite', 'condition', 'Re-invite?', isYes('{{ vars.reschedule }}'), { yes: 't4_reinvite', no: 't1_confirm' });
   add('t1_confirm', 'send_template', 'Msg 1 Confirmation + webinar link',
     tpl('sg_registration_confirmed', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'tag_registered' });
   add('tag_registered', 'add_tag', 'Tag: webinar_registered', { tag_id: tag.webinar_registered }, { next: 'msg2_due' });
+  // Only ever sent because the lead ASKED for the next session (button,
+  // menu number or a typed request) — Utility "as requested". There is no
+  // automatic re-invite: unrequested invites are promotional (Meta policy).
   add('t4_reinvite', 'send_template', 'Next webinar link (asked for, Utility)',
     tpl('sg_webinar_session_rebooked', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'msg2_due' });
   add('msg2_due', 'condition', 'Msg 2 still ahead?', isYes(S('msg2_due')), { yes: 'wait_msg2', no: 'wait_msg3' });
@@ -303,8 +300,17 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   ] }, {
     case_0: 'next_steps', case_1: 'set_reschedule', case_2: 'faq', case_3: 'callback_on', case_4: 'next_steps',
     case_5: 'set_reschedule', case_6: 'faq', case_7: 'callback_on', case_8: 'pay_link', case_9: 'testimonials',
-    default: 'checkin_retry',
+    default: 'checkin_more',
   });
+  // Typed requests for the next session ("I missed it", "next webinar
+  // date?") — the only way a lead gets a new session invite (no automatic
+  // re-invite). A switch's default chain is also read by isMenuChoice.
+  add('checkin_more', 'switch', 'Asked for the next session?', { value: lc, cases: [
+    { op: 'contains', value: 'miss', label: 'I missed it' },
+    { op: 'contains', value: 'next session', label: 'Next session' },
+    { op: 'contains', value: 'next webinar', label: 'Next webinar' },
+    { op: 'contains', value: 'another session', label: 'Another session' },
+  ] }, { case_0: 'set_reschedule', case_1: 'set_reschedule', case_2: 'set_reschedule', case_3: 'set_reschedule', default: 'checkin_retry' });
   add('checkin_retry', 'send_text', 'Ask for 1-4', { text: 'Please reply with 1, 2, 3 or 4 so we can help you. 🙏' }, { next: 'reply_checkin' });
   // Attended -> the sales options as a free in-window message; the buttons
   // feed the conversion menu below (join / testimon / call).
@@ -314,16 +320,12 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   }, { next: 'reply_menu' });
   add('reply_menu', 'wait_for_reply', 'Wait for menu reply', { amount: 24, unit: 'hours' }, { replied: 'mark_menu', timeout: 'silent_check' });
 
-  // No response → send the next webinar link once and re-enter the
-  // reminder loop; still nothing after that → nurture, by where they
-  // dropped off (see the header).
-  // Meta "Sending spam" (Nov 2026): a lead who never replied gets no
-  // automatic re-invite — straight to the short Stage A (2 follow-ups).
-  add('silent_check', 'condition', 'Replied since registering?', { kind: 'replied', since: 'start' }, { yes: 'auto_reinvited', no: 'a_slot' });
-  add('auto_reinvited', 'condition', 'Already re-invited?', isYes('{{ vars.auto_reinvite }}'), { yes: 'menu_cold', no: 'set_auto_reinvite' });
-  add('set_auto_reinvite', 'set_variable', 'Re-invite (no response)', {
-    assignments: [{ key: 'auto_reinvite', value: 'yes' }, { key: 'reschedule', value: 'yes' }, { key: 'reinvite_kind', value: 'auto' }],
-  }, { next: 'schedule' });
+  // No response → follow-ups by where they dropped off (see the header).
+  // There is NO automatic re-invite (Meta policy, Dec 2026): the next
+  // session goes out only when the lead asks for it ("I missed it", menu 3,
+  // a typed request). Never replied → the short Stage A (2 follow-ups, which
+  // carry the next webinar date); replied before → Stage B / C.
+  add('silent_check', 'condition', 'Replied since registering?', { kind: 'replied', since: 'start' }, { yes: 'menu_cold', no: 'a_slot' });
   add('menu_cold', 'condition', 'Answered the menu before?', isYes('{{ vars.menu_replied }}'), { yes: 'c_slot', no: 'ever_replied' });
   add('ever_replied', 'condition', 'Replied since registering?', { kind: 'replied', since: 'start' }, { yes: 'b_slot', no: 'a_slot' });
 
@@ -476,7 +478,7 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('t5_retry', 'send_text', 'Ask for 1–2', { text: 'Please reply 1 to join Revibe or 2 to request a callback from my team. 🙏' }, { next: 'reply_t5' });
 
   // Attend again → next webinar link → reminder loop.
-  add('set_reschedule', 'set_variable', 'Mark re-invite', { assignments: [{ key: 'reschedule', value: 'yes' }, { key: 'reinvite_kind', value: 'asked' }] }, { next: 'schedule' });
+  add('set_reschedule', 'set_variable', 'Mark re-invite', { assignments: [{ key: 'reschedule', value: 'yes' }] }, { next: 'schedule' });
 
   // Request callback → human handoff (automation stops; sales marks paid / lost).
   // Callback requests switched off for the account (system admin) → no

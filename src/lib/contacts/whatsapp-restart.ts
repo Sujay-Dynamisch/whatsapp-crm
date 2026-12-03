@@ -22,7 +22,7 @@ export interface RestartStep {
 /** In journey order, the way a lead moves through it. */
 const STEPS: RestartStep[] = [
   { id: 'start', label: 'From the beginning', hint: 'Registration message with the next webinar date, then all reminders.', node: null },
-  { id: 'reinvite', label: 'Invite to the next webinar', hint: 'The "next session" invitation with the date and link, then reminders.', node: 'set_auto_reinvite' },
+  { id: 'reinvite', label: 'Invite to the next webinar', hint: 'The "next session" invitation with the date and link, then reminders.', node: 'set_reschedule' },
   { id: 'checkin', label: 'After the webinar — follow-up', hint: 'Asks how the webinar went: attended / missed it / a question / call me.', node: 't3_checkin' },
   { id: 'payment', label: 'Send the payment link', hint: 'Payment link now, then two gentle payment reminders.', node: 'pay_link' },
   { id: 'testimonials', label: 'Send testimonials', hint: 'Success stories, then "Join or talk to our team?".', node: 'testimonials' },
