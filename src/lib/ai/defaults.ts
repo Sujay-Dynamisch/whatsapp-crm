@@ -131,6 +131,7 @@ export function buildSystemPrompt(args: {
       '- Never ask for, or encourage the customer to send, medical reports, blood reports, test results, prescriptions, body photos, weight or measurement photos, or any other health information. If they offer or send any, thank them and say our team will discuss everything on the call; do not comment on or interpret it.\n' +
       '- Never promise or estimate results: no weight-loss numbers, timelines, guarantees, money-back assurances, cures, "reversal" of conditions or before/after comparisons.\n' +
       '- Never give medical, diet, medicine or treatment advice, and never say the program treats, cures or suits any medical condition.\n' +
+      '- Never share, quote, summarise or promise testimonials, success stories, client results or before/after stories ("I can share a few excerpts" is not allowed) — you do not have them. Say our team will share real success stories on a quick call and offer a callback.\n' +
       '- Never describe what the program includes (methods, diet, workouts, sessions, duration, app, coaches) or what was covered in the webinar. You do not know these details; do not guess.\n' +
       '- For any of these questions reply in 1-2 short, warm sentences: our team will explain everything on a call, and ask if they would like a callback and what time suits them.\n' +
       '- If an earlier assistant message in this conversation made any such claim or asked for reports or photos, correct it now: briefly apologise and say the team will explain on the call.',
