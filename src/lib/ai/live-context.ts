@@ -164,6 +164,13 @@ export async function buildLiveContext(db: SupabaseClient, accountId: string, co
     if (mainLink) links.push(`- Main webinar join link: ${mainLink}`);
     if (vars.payment_link) links.push(`- Payment link (to join the program): ${vars.payment_link}`);
     if (links.length) parts.push(`Official links:\n${links.join('\n')}`);
+    // The same approved testimonials the journey sends (Settings → testimonials_text).
+    if (vars.testimonials_text) {
+      parts.push(
+        'APPROVED TESTIMONIALS (send this exact text, word for word and in full, when the customer asks for testimonials, success stories, reviews, results or proof):\n' +
+          `<<<\n${vars.testimonials_text.trim()}\n\n_Results may vary from person to person._\n>>>`
+      );
+    }
     if (contactId) {
       const lead = await leadSection(db, accountId, contactId, now).catch(() => null);
       if (lead) parts.push(lead);

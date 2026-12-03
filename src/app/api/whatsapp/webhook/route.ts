@@ -41,6 +41,8 @@ import {
 import { isUnsubscribeText, tagContactAsUnsubscribed } from '@/lib/contacts/unsubscribe'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 import { checkAndMarkBot, isCertainAutoReply } from '@/lib/contacts/bot-detect'
+import { approvedTestimonials, isTestimonialRequest, testimonialsMessage } from '@/lib/contacts/testimonials'
+import { engineSendText } from '@/lib/flows/meta-send'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -1097,7 +1099,31 @@ async function processMessage(
   // (same reason as the webhook dispatch below); `dispatchInboundToAiReply`
   // owns its eligibility gates + try/catch and never throws.
   // Images (e.g. a payment screenshot) and videos count too, caption or not.
-  if (!skipAuto && !contentConsumed && !journeyHandled && (inboundText.trim() || message.type === 'image' || message.type === 'video')) {
+  // "Send testimonials" (typed, or a button tap the journey didn't handle —
+  // e.g. their run has ended): the approved text goes out directly, word
+  // for word, instead of leaving it to the AI (src/lib/contacts/testimonials.ts).
+  let testimonialsSent = false
+  if (!skipAuto && !contentConsumed && !journeyHandled && isTestimonialRequest(inboundText)) {
+    testimonialsSent = await timed('testimonials', async () => {
+      try {
+        const approved = await approvedTestimonials(supabaseAdmin(), accountId)
+        if (!approved) return false
+        await engineSendText({
+          accountId,
+          userId: configOwnerUserId,
+          conversationId: conversation.id,
+          contactId: contactRecord.id,
+          text: testimonialsMessage(approved),
+        })
+        return true
+      } catch (err) {
+        console.error('[webhook] testimonials send failed:', err instanceof Error ? err.message : err)
+        return false
+      }
+    })
+  }
+
+  if (!testimonialsSent && !skipAuto && !contentConsumed && !journeyHandled && (inboundText.trim() || message.type === 'image' || message.type === 'video')) {
     await timed('ai_reply', () =>
       dispatchInboundToAiReply({
         accountId,

@@ -446,9 +446,18 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
 
   // Testimonials (+ disclaimer) → re-prompt: payment or callback only
   // (capped, no more testimonials) → Stage C nurture.
-  add('testimonials', 'send_text', 'Send testimonials', {
+  // No testimonials set in Settings (empty or the "PASTE …" placeholder) →
+  // never send a blank message: offer a call / joining instead.
+  add('testimonials', 'condition', 'Testimonials set in Settings?', { kind: 'expression', left: '{{ vars.testimonials_text }}', op: 'not_empty', right: '' }, { yes: 'testi_real', no: 'testi_none' });
+  add('testi_real', 'condition', 'Not the placeholder?', { kind: 'expression', left: '{{ vars.testimonials_text }}', op: 'not_contains', right: 'PASTE' }, { yes: 'testi_send', no: 'testi_none' });
+  add('testi_send', 'send_text', 'Send testimonials', {
     text: '{{ vars.testimonials_text }}\n\n_Results may vary from person to person._',
   }, { next: 'reply_testi' });
+  add('testi_none', 'send_buttons', 'No testimonials set: offer a call', {
+    text: `Thank you for your interest, ${NAME}! 🙏\n\nOur team would love to share real success stories with you personally on a quick call.`,
+    buttons: [{ title: 'Request a callback' }, { title: 'Ready to Join' }],
+  }, { next: 'reply_testi_none' });
+  add('reply_testi_none', 'wait_for_reply', 'Wait 24h after the call offer', { amount: 24, unit: 'hours' }, { replied: 't5_menu', timeout: 'c_slot' });
   add('reply_testi', 'wait_for_reply', 'Wait 24h after testimonials', { amount: 24, unit: 'hours' }, { replied: 't5_menu', timeout: 't5_reprompt' });
   add('t5_reprompt', 'send_template', 'Re-prompt: payment or callback', tpl('sg_testimonial_reprompt', [NAME]), { next: 'reply_t5' });
   add('reply_t5', 'wait_for_reply', 'Wait 48h after re-prompt', { amount: 48, unit: 'hours' }, { replied: 't5_menu', timeout: 'c_slot' });
