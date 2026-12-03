@@ -329,7 +329,6 @@ describe('graph', () => {
       sg_webinar_session_reminder: 5,
       sg_webinar_followup: 2,
       sg_webinar_session_rebooked: 4,
-      sg_webinar_reinvite: 4,
       // Not in the PDF: Webinar Schedule "session changed" (097).
       sg_webinar_session_changed: 4,
       // Also the Stage D (Testimonial Nurture) template since 087.
@@ -463,13 +462,18 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
     expect(label(new Date(String(run().completed_at)))).toBe('Sat 07 11:00');
   });
 
-  it('replied once (e.g. to the confirmation), then went quiet → still re-invited once', async () => {
+  it('replied once, then went quiet → NO automatic re-invite (only on request), straight to their follow-ups', async () => {
     await register('2026-11-02 10:00');
     await reply('ok', '2026-11-02 10:05');
-    await runUntil('2026-11-05 00:00');
-    // Automatic re-invite = Marketing template (not the Utility "as requested" one).
-    expect(templates('sg_webinar_reinvite')).toHaveLength(1);
+    await runUntil('2026-11-25 00:00');
+    expect(templates('sg_webinar_reinvite')).toHaveLength(0);
     expect(templates('sg_webinar_session_rebooked')).toHaveLength(0);
+  });
+
+  it('the next session is sent only when the lead asks ("I missed it")', async () => {
+    await register('2026-11-02 10:00');
+    await tap('I missed it', '2026-11-03 09:00');
+    expect(log().at(-1)).toBe('Tue 03 09:00 sg_webinar_session_rebooked');
   });
 
   it('replied to Msg 1 but never answered the check-in → Stage B (sg_nurture_postwebinar)', async () => {
@@ -477,7 +481,8 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
     await reply('ok thanks', '2026-11-02 10:05');
     expect(run().status).toBe('waiting'); // a reply during a timer wait doesn't change the flow
     await runUntil('2026-11-25 00:00');
-    expect(log().slice(8)).toEqual(NURTURE_DATES_FROM_FRI_06.map((d) => `${d} 11:00 sg_nurture_postwebinar`));
+    // No automatic re-invite: their follow-ups start the morning after the check-in wait.
+    expect(log().slice(4)).toEqual(['Wed 04', 'Fri 06', 'Sun 08', 'Tue 10', 'Thu 12', 'Sat 14', 'Mon 16', 'Wed 18'].map((d) => `${d} 11:00 sg_nurture_postwebinar`));
     expect(templates('sg_nurture_prewebinar')).toHaveLength(0);
     expect(hasTag('closed_lost')).toBe(true);
   });
@@ -493,12 +498,8 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
       'Tue 03 14:00 sg_webinar_session_reminder',
       'Tue 03 19:00 sg_webinar_session_reminder',
       'Wed 04 07:00 sg_webinar_followup',
-      // No answer → the automatic re-invite (once, Marketing), then nurture.
-      'Thu 05 07:00 sg_webinar_reinvite',
-      'Thu 05 14:00 sg_webinar_session_reminder',
-      'Thu 05 19:00 sg_webinar_session_reminder',
-      'Fri 06 07:00 sg_webinar_followup',
-      ...['Sat 07', 'Mon 09', 'Wed 11', 'Fri 13', 'Sun 15', 'Tue 17', 'Thu 19', 'Sat 21'].map((d) => `${d} 11:00 sg_nurture_coldlead`),
+      // No answer → no automatic re-invite; their follow-ups (Stage C).
+      ...['Thu 05', 'Sat 07', 'Mon 09', 'Wed 11', 'Fri 13', 'Sun 15', 'Tue 17', 'Thu 19'].map((d) => `${d} 11:00 sg_nurture_coldlead`),
     ]);
     expect(hasTag('closed_lost')).toBe(true);
   });
