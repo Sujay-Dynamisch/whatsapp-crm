@@ -112,7 +112,7 @@ deploy armBroadcast 60s 256Mi
 deploy executeBroadcast 1800s 512Mi
 deploy reconcileBroadcasts 300s 256Mi
 deploy windowKeepalive 300s 256Mi
-deploy journeyTick 300s 256Mi
+deploy journeyTick 540s 256Mi
 
 ARM_URL="$(url_of armBroadcast)"
 EXEC_URL="$(url_of executeBroadcast)"

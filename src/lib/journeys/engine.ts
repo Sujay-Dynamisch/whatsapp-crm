@@ -1473,13 +1473,19 @@ async function runPool<T>(items: T[], size: number, fn: (t: T) => Promise<void>)
   );
 }
 
+/** Runs claimed per tick (see runJourneyTick). */
+export const TICK_BATCH = 100;
+
 export async function runJourneyTick(db: SupabaseClient, deps: JourneyDeps): Promise<TickReport> {
   const report: TickReport = {
     claimed: 0,
     outcomes: { waiting: 0, completed: 0, failed: 0, exited: 0 },
     errors: [],
   };
-  const { data, error } = await db.rpc('claim_journey_enrollments', { p_limit: 200 });
+  // 100 per tick: the 11 AM nurture burst at 200 ran past the function's
+  // time limit (each run is sent one by one). Ticks run every minute, so
+  // a burst still clears in a few minutes.
+  const { data, error } = await db.rpc('claim_journey_enrollments', { p_limit: TICK_BATCH });
   if (error) throw new Error(`claim_journey_enrollments failed: ${error.message}`);
 
   const journeys = new Map<string, JourneyRow | null>();
