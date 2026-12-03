@@ -544,6 +544,30 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
 // Conversion menu
 // ============================================================
 describe('conversion menu', () => {
+  it('"Want to see testimonials" with NO testimonials in Settings → a call offer, never a blank message', async () => {
+    const graph = (tables.journeys[0] as unknown as JourneyRow).graph;
+    const settings = graph.nodes.find((n) => n.id === 'settings')!;
+    const cfg = settings.config as NodeConfigs['set_variable'];
+    cfg.assignments = cfg.assignments.filter((a) => a.key !== 'testimonials_text');
+    await register('2026-11-02 10:00');
+    await tap('Want to see testimonials', '2026-11-03 08:00');
+    const last = sent.at(-1)!;
+    expect(last.text).toContain('share real success stories with you personally on a quick call');
+    expect(last.text).not.toContain('Results may vary');
+    expect(sent.some((m) => m.text?.trim() === '_Results may vary from person to person._')).toBe(false);
+    await tap('Request a callback', '2026-11-03 09:00');
+    expect(hasTag('callback_requested')).toBe(true);
+  });
+
+  it('the "PASTE …" placeholder counts as no testimonials', async () => {
+    const graph = (tables.journeys[0] as unknown as JourneyRow).graph;
+    const cfg = graph.nodes.find((n) => n.id === 'settings')!.config as NodeConfigs['set_variable'];
+    cfg.assignments = cfg.assignments.map((a) => (a.key === 'testimonials_text' ? { ...a, value: 'PASTE 2–3 TESTIMONIALS HERE' } : a));
+    await register('2026-11-02 10:00');
+    await tap('Want to see testimonials', '2026-11-03 08:00');
+    expect(sent.at(-1)!.text).toContain('quick call');
+  });
+
   it('2 / testimonials → testimonials + disclaimer → 24h → T5 re-prompt once → 48h → Stage C', async () => {
     await register('2026-11-02 10:00');
     await reply('I attended', '2026-11-03 08:00');
