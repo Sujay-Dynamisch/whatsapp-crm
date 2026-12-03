@@ -12,9 +12,12 @@
 //     WhatsApp's 24-hour window: +6h / +18h after the link, moved out of
 //     night hours (9 PM–9 AM → 9 AM), and skipped when that would push
 //     them past the window (a window_open check guards the send too).
-//   * Nurture (Stages A–D): a template at 11:00 AM every 2nd day, 8 sends
-//     (days 0–14), then CLOSED-LOST at 11:00 AM on day 15. Meta retries of
-//     a failed nurture template stop at 9 PM that day.
+//   * Nurture (Meta quality): Stages B–D send 3 templates at 11:00 AM,
+//     every 3rd day; Stage A (never replied) sends 2, a day after the
+//     check-in and 4 days later. Then CLOSED-LOST. A lead whose last 2
+//     marketing messages were refused or unread is closed early, and no one
+//     gets more than 1 marketing message per 48h. Meta retries of a failed
+//     nurture template stop at 9 PM that day.
 //   * Stage choice when a lead goes cold after the check-in:
 //       answered the menu (or a nurture) at some point   → C
 //       replied at some point, but never to the menu      → B
@@ -25,6 +28,16 @@ import type { JourneyGraph, JourneyNode, JourneyNodeType, NodeConfigs } from '..
 export const JOURNEY_NAME = 'Webinar Funnel — Swapnil Gautam';
 export const TAGS = ['webinar_registered', 'payment_link_sent', 'callback_requested', 'paid', 'manually_closed', 'closed_lost', 'customer'] as const;
 export type TagIds = Record<(typeof TAGS)[number], string>;
+
+/** Marketing templates (Meta category) — what the 48h cap and the engagement stop count. */
+export const MARKETING_TEMPLATES = [
+  'sg_nurture_prewebinar',
+  'sg_nurture_postwebinar',
+  'sg_nurture_coldlead',
+  'sg_testimonial_reprompt',
+  'sg_nurture_payment',
+  'sg_webinar_reinvite',
+];
 
 /** Nurture sends go out at this IST hour. */
 export const NURTURE_HOUR = 11;
@@ -149,15 +162,15 @@ return {
   source: 'built_in',
 };`;
 
-// When the next nurture step happens: the first send at the next 11 AM;
-// after a send, the next 11 AM at least 36h later (= 2 days on), or
-// after the last send, the next 11 AM at least 12h later (= day 15,
-// CLOSED-LOST). Retries of a failed send stop at 9 PM that day.
-export const nurtureSlotCode = (stage: string) => `${CLOCK}
+// When the next nurture step happens: the first send at the next 11 AM at
+// least `firstH` hours away; after a send, `everyDays` days on at 11 AM;
+// after the last send, the next 11 AM at least 12h later (CLOSED-LOST).
+// Retries of a failed send stop at 9 PM that day.
+export const nurtureSlotCode = (stage: string, everyDays = 3, firstH = 0) => `${CLOCK}
 const sent = Boolean(nodes['${stage}_send']);
 const lp = nodes['loop_${stage}'];
 const last = Boolean(lp && typeof lp.index === 'number' && typeof lp.total === 'number' && lp.index >= lp.total - 1);
-const from = NOW + (!sent ? 0 : last ? 12 * H : 36 * H) + IST; // IST wall clock as plain ms
+const from = NOW + (!sent ? ${firstH} * H : last ? 12 * H : ${(everyDays - 1) * 24 + 12} * H) + IST; // IST wall clock as plain ms
 let at = Math.floor(from / DAY) * DAY + ${NURTURE_HOUR} * H;
 if (at < from) at += DAY;
 return {
@@ -240,7 +253,7 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
       { key: 'faq_text', value: 'PASTE FAQ ANSWERS HERE' },
     ],
   }, { next: 'nurture_days' });
-  add('nurture_days', 'code', 'Nurture days (every 2nd day × 8)', { code: 'return [1, 2, 3, 4, 5, 6, 7, 8];' }, { success: 'schedule' });
+  add('nurture_days', 'code', 'Nurture days (loop items; each stage caps its sends)', { code: 'return [1, 2, 3, 4, 5, 6, 7, 8];' }, { success: 'schedule' });
   add('schedule', 'code', 'Webinar schedule (IST)', { code: scheduleCode(false) }, { success: 'is_queued' });
   // No session to book yet (rule 4 in scheduleCode): wait silently — no
   // message — and look again every 15 min until the admin adds one.
@@ -532,14 +545,21 @@ return { route: 'nurture' };`,
     text: `No problem, ${NAME}! 😊 When would be a good time for our team to call you?\n\nJust reply with a day and time (for example: tomorrow 5 PM).`,
   }, { next: 'cb_after' });
 
-  // ---------- 15-day alternate-day nurture (11 AM IST) → CLOSED-LOST ----------
+  // ---------- Nurture (11 AM IST, Meta-quality limits) → CLOSED-LOST ----------
   //   x_slot → x_wait (until the slot; a reply leaves the nurture)
   //     → loop_x: each → [a_next] → x_send → x_slot …   done → closed_lost
-  const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 8) => {
-    add(`${key}_slot`, 'code', `Stage ${key.toUpperCase()}: next 11 AM slot`, { code: nurtureSlotCode(key) }, { success: `${key}_wait`, error: `${key}_wait` });
+  // Meta quality rules for every nurture send (Marketing):
+  //   * `${key}_engaged`: the last 2 marketing messages since the lead's
+  //     last reply were refused or never read → stop and close the lead.
+  //   * `${key}_rested`: a marketing message reached them in the last 48h
+  //     → skip today's send (at most 1 per person per 48h).
+  const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 3, everyDays = 3, firstH = 0) => {
+    add(`${key}_slot`, 'code', `Stage ${key.toUpperCase()}: next 11 AM slot`, { code: nurtureSlotCode(key, everyDays, firstH) }, { success: `${key}_wait`, error: `${key}_wait` });
     add(`${key}_wait`, 'wait_for_reply', `Stage ${key.toUpperCase()}: wait for 11 AM (or a reply)`,
       { amount: 2, unit: 'days', until: `{{ nodes.${key}_slot.at }}` }, { replied: onReply, timeout: `loop_${key}` });
-    add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: sends }, { each: pre ?? `${key}_send`, done: 'tag_lost' });
+    add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: sends }, { each: `${key}_engaged`, done: 'tag_lost' });
+    add(`${key}_engaged`, 'condition', 'Still reading our messages?', { kind: 'marketing_engaged', templates: MARKETING_TEMPLATES, limit: 2 }, { yes: `${key}_rested`, no: 'tag_lost' });
+    add(`${key}_rested`, 'condition', 'No marketing in the last 48h?', { kind: 'marketing_rested', templates: MARKETING_TEMPLATES, hours: 48 }, { yes: pre ?? `${key}_send`, no: `${key}_slot` });
     // No session scheduled yet → skip today's nurture send (never advertise a session that doesn't exist).
     if (pre) {
       add(pre, 'code', 'Next webinar (IST)', { code: scheduleCode(true) }, { success: `${pre}_q` });
@@ -548,7 +568,7 @@ return { route: 'nurture' };`,
     add(`${key}_send`, 'send_template', template, tpl(template, params, `{{ nodes.${key}_slot.retry_until }}`), { next: `${key}_slot` });
   };
   stage('a', 'pre-webinar dropout', 'sg_nurture_prewebinar',
-    [NAME, '{{ nodes.a_next.date_text }}', '{{ nodes.a_next.time_text }}', '{{ nodes.a_next.link }}'], 'mark_menu', 'a_next', 2);
+    [NAME, '{{ nodes.a_next.date_text }}', '{{ nodes.a_next.time_text }}', '{{ nodes.a_next.link }}'], 'mark_menu', 'a_next', 2, 4, 24);
   stage('b', 'post check-in cold', 'sg_nurture_postwebinar', [NAME], 'mark_menu');
   stage('c', 'conversion menu cold', 'sg_nurture_coldlead', [NAME], 'mark_menu');
   // Testimonial Nurture (was Payment Nurture): no link in the nurture
@@ -568,7 +588,7 @@ return { route: 'nurture' };`,
       { op: 'contains', value: 'attend', label: "Couldn't attend" },
     ],
   }, { case_0: 'tag_closed', case_1: 'pay_link', case_2: 'pay_link', case_3: 'pay_link', case_4: 'callback_on', case_5: 'callback_on', case_6: 'testimonials', case_7: 'set_reschedule', default: 'faq' });
-  add('tag_lost', 'add_tag', 'Tag: closed_lost (15 days, no response)', { tag_id: tag.closed_lost }, { next: 'end' });
+  add('tag_lost', 'add_tag', 'Tag: closed_lost (nurture done / not engaging)', { tag_id: tag.closed_lost }, { next: 'end' });
 
   add('end', 'end', 'End', {} as NodeConfigs['end']);
 

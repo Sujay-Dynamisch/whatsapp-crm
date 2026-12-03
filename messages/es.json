@@ -2682,7 +2682,7 @@
     "noAnswerTimes": "No contestó ×{count}",
     "backToNurture": "Volver a la nutrición",
     "backToNurtureTitle": "¿Devolver a {name} a la nutrición?",
-    "backToNurtureBody": "Úsalo cuando no logres contactarle. La solicitud se cierra y vuelve a recibir los mensajes de nutrición (11 AM cada 2 días, luego perdido a los 15 días).",
+    "backToNurtureBody": "Úsalo cuando no logres contactarle. La solicitud se cierra y vuelve a recibir los mensajes de nutrición (hasta 3 a las 11 AM, cada 3 días, luego perdido).",
     "backedToNurture": "De vuelta en nutrición — solicitud cerrada",
     "followMessaged": "Marcado como no contestó — se envió “intentamos llamarte”",
     "followMessagedHint": "{left, plural, one {Un “No contestó” más lo devuelve a la nutrición.} other {# “No contestó” más lo devuelven a la nutrición.}}",
@@ -2932,6 +2932,8 @@
     },
     "condition": {
       "feature_enabled": "La función está activa",
+      "marketing_engaged": "Todavía lee nuestro marketing",
+      "marketing_rested": "Sin marketing en las últimas 48 h",
       "replied": "Ha respondido",
       "clicked_button": "Tocó un botón",
       "has_tag": "Tiene una etiqueta",

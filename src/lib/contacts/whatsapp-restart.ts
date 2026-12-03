@@ -27,7 +27,7 @@ const STEPS: RestartStep[] = [
   { id: 'payment', label: 'Send the payment link', hint: 'Payment link now, then two gentle payment reminders.', node: 'pay_link' },
   { id: 'testimonials', label: 'Send testimonials', hint: 'Success stories, then "Join or talk to our team?".', node: 'testimonials' },
   { id: 'faq', label: 'Send the FAQ menu', hint: 'Top questions; they reply with a number to get the answer.', node: 'faq' },
-  { id: 'nurture', label: 'Follow-up messages only', hint: 'A friendly message every 2nd day at 11 AM for about 15 days.', node: 'c_slot' },
+  { id: 'nurture', label: 'Follow-up messages only', hint: 'Up to 3 friendly messages at 11 AM, every 3rd day (stops early if they are not read).', node: 'c_slot' },
 ];
 
 /** The account's webinar journey (the one new registrations start). */

@@ -40,9 +40,26 @@ export const TRIGGER_TYPES: JourneyTriggerType[] = [
 
 export type DurationUnit = 'minutes' | 'hours' | 'days';
 
-export type ConditionKind = 'has_tag' | 'clicked_button' | 'replied' | 'window_open' | 'expression' | 'feature_enabled';
+export type ConditionKind =
+  | 'has_tag'
+  | 'clicked_button'
+  | 'replied'
+  | 'window_open'
+  | 'expression'
+  | 'feature_enabled'
+  | 'marketing_engaged'
+  | 'marketing_rested';
 
-export const CONDITION_KINDS: ConditionKind[] = ['replied', 'clicked_button', 'has_tag', 'window_open', 'expression', 'feature_enabled'];
+export const CONDITION_KINDS: ConditionKind[] = [
+  'replied',
+  'clicked_button',
+  'has_tag',
+  'window_open',
+  'expression',
+  'feature_enabled',
+  'marketing_engaged',
+  'marketing_rested',
+];
 
 /** Where a 'replied' condition starts counting customer messages. */
 export type RepliedSince = 'wait' | 'start';
@@ -182,6 +199,12 @@ export interface NodeConfigs {
     feature?: Feature;
     tag_id?: string;
     button_text?: string;
+    /** kinds 'marketing_engaged' / 'marketing_rested': which templates count (empty = all templates). */
+    templates?: string[];
+    /** kind 'marketing_engaged': how many ignored sends in a row stop marketing (default 2). */
+    limit?: number;
+    /** kind 'marketing_rested': hours between marketing sends to one person (default 48). */
+    hours?: number;
     /** kind 'expression'. */
     left?: string;
     op?: CompareOp;
