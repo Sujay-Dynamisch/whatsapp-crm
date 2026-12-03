@@ -680,7 +680,11 @@ async function runNode(rt: Runtime, node: JourneyNode, now: Date): Promise<StepR
         state = { items: list.slice(0, max), index: 0 };
         context.loop_stack = [...(context.loop_stack ?? []), node.id];
       }
-      if (state.index < state.items.length) {
+      // The step's CURRENT max also caps a loop that is already running: a
+      // lowered limit (e.g. 8 → 2 follow-ups) must apply to everyone in it,
+      // not only to runs that start the loop afterwards.
+      const cap = Math.min(state.items.length, Math.max(1, Number(cfg.max) || MAX_LOOP_ITEMS));
+      if (state.index < cap) {
         const item = state.items[state.index];
         loops[node.id] = { ...state, index: state.index + 1 };
         context.loops = loops;

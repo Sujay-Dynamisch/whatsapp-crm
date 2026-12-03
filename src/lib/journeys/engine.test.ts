@@ -561,6 +561,26 @@ describe('workflow steps (054)', () => {
     expect(sent).toEqual(['text:0: TEA', 'text:1: CAKE', 'text:All 2 sent']);
   });
 
+  it('a lowered loop max also stops a loop already running (8 → 2 follow-ups)', async () => {
+    openWindow();
+    const t = node('trigger', 't');
+    const l = node('loop', 'l', { items: '{{ trigger.items }}', max: 2 });
+    const s = node('send_text', 's', { text: 'item {{ index }}' });
+    const done = node('send_text', 'done', { text: 'closed' });
+    const e = node('end', 'e');
+    t.next.next = 'l';
+    l.next = { each: 's', done: 'done' };
+    s.next.next = 'l';
+    done.next.next = 'e';
+    // A run that started the loop when it had 8 items and already sent 2.
+    await enrollContact(db(), journeyWith({ nodes: [t, l, s, done, e] }), 'c1', deps, {
+      trigger_data: { items: [1, 2, 3, 4, 5, 6, 7, 8] },
+      loops: { l: { items: [1, 2, 3, 4, 5, 6, 7, 8], index: 2 } },
+      loop_stack: ['l'],
+    } as never);
+    expect(sent).toEqual(['text:closed']);
+  });
+
   it('runs code in the sandbox and uses its result', async () => {
     openWindow();
     const t = node('trigger', 't');
