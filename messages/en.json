@@ -2682,7 +2682,7 @@
     "noAnswerTimes": "Didn't pick up ×{count}",
     "backToNurture": "Stop calling — send messages instead",
     "backToNurtureTitle": "Stop calling {name} and send messages instead?",
-    "backToNurtureBody": "Use this when you couldn't reach them. The request is closed and they get the nurture messages again (11 AM every 2nd day, then closed-lost after 15 days).",
+    "backToNurtureBody": "Use this when you couldn't reach them. The request is closed and they get the nurture messages again (up to 3 at 11 AM, every 3rd day, then closed-lost).",
     "backedToNurture": "Done — they will get messages instead of calls",
     "followMessaged": "Saved — we sent them “we tried calling you”",
     "followMessagedHint": "{left, plural, one {One more “Didn't pick up” and they will get messages instead of calls.} other {# more “Didn't pick up” and they will get messages instead of calls.}}",
@@ -2932,6 +2932,8 @@
     },
     "condition": {
       "feature_enabled": "Feature is on",
+      "marketing_engaged": "Still reading our marketing",
+      "marketing_rested": "No marketing in the last 48h",
       "replied": "Has replied",
       "clicked_button": "Tapped a button",
       "has_tag": "Has a tag",

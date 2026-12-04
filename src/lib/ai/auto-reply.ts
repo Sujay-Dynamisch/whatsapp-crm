@@ -9,6 +9,7 @@ import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
 import { buildLiveContext } from './live-context'
 import { describeRecentImages } from './vision'
+import { notifyPaymentClaim } from '@/lib/payments/screenshot'
 import {
   engineSendText,
   loadAccountMetaCredentials,
@@ -290,33 +291,6 @@ export async function dispatchInboundToAiReply(
  * the payment and records it in Payments. At most once a day per lead —
  * the AI keeps replying, so a second "I paid" must not re-alert.
  */
-async function notifyPaymentClaim(
-  db: ReturnType<typeof supabaseAdmin>,
-  accountId: string,
-  contactId: string,
-  conversationId: string,
-): Promise<void> {
-  const title = 'Says they paid — verify & record the payment'
-  const { count } = await db
-    .from('notifications')
-    .select('id', { count: 'exact', head: true })
-    .eq('contact_id', contactId)
-    .eq('type', 'payment_click')
-    .like('title', 'Says they paid%')
-    .gte('created_at', new Date(Date.now() - 24 * 3600e3).toISOString())
-  if ((count ?? 0) > 0) return
-  const { data: contact } = await db.from('contacts').select('assigned_caller_id').eq('id', contactId).maybeSingle()
-  const { error } = await db.rpc('notify_callback_owner', {
-    p_account_id: accountId,
-    p_contact_id: contactId,
-    p_conversation_id: conversationId,
-    p_caller: (contact?.assigned_caller_id as string | null | undefined) ?? null,
-    p_type: 'payment_click',
-    p_title: title,
-  })
-  if (error) console.warn('[ai auto-reply] payment-claim notification failed:', error.message)
-}
-
 async function hasNewerInbound(
   db: ReturnType<typeof supabaseAdmin>,
   conversationId: string,

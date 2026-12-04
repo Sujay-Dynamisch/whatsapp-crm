@@ -425,7 +425,7 @@ export default function WebinarsPage() {
         <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <span>
-            Only {data.upcoming} upcoming session{data.upcoming === 1 ? '' : 's'} scheduled. Add more — when none is scheduled, the journey falls back to a session every day ({fmtTime(rules.default_weekday_time)} weekdays, {fmtTime(rules.default_weekend_time)} weekends).
+            Only {data.upcoming} upcoming session{data.upcoming === 1 ? '' : 's'} scheduled. Add more — when none is scheduled, the journey falls back to a session every day ({fmtTime(rules.default_weekday_time)} Mon–Sat, {fmtTime(rules.default_weekend_time)} Sunday).
           </span>
         </div>
       )}
@@ -446,7 +446,7 @@ export default function WebinarsPage() {
           <CardContent className="grid gap-4 pt-4 md:grid-cols-2">
             {(['weekday', 'weekend'] as const).map((k) => (
               <div key={k} className="space-y-2.5 rounded-xl border border-border bg-muted/30 p-4">
-                <p className="text-sm font-semibold capitalize text-foreground">{k} sessions</p>
+                <p className="text-sm font-semibold text-foreground">{k === 'weekday' ? 'Mon–Sat' : 'Sunday'} sessions</p>
                 <label className="block space-y-1">
                   <span className="block text-xs text-muted-foreground">Default time</span>
                   <Input type="time" className="h-9" value={rules[`default_${k}_time`]} onChange={(e) => setRules({ ...rules, [`default_${k}_time`]: e.target.value })} />
@@ -566,7 +566,7 @@ export default function WebinarsPage() {
                 {planned.length} session{planned.length === 1 ? '' : 's'}:{' '}
                 {planned.slice(0, 6).map(fmtDate).join(', ')}
                 {planned.length > 6 ? ` … +${planned.length - 6}` : ''}
-                {!customTime && ` · ${fmtTime(rules.default_weekday_time)} weekdays, ${fmtTime(rules.default_weekend_time)} weekends`}
+                {!customTime && ` · ${fmtTime(rules.default_weekday_time)} Mon–Sat, ${fmtTime(rules.default_weekend_time)} Sunday`}
               </p>
               <Button size="sm" disabled={busy === 'add' || !planned.length} onClick={() => void addSessions()}>
                 {busy === 'add' ? <Loader2 className="size-3.5 animate-spin" /> : <CalendarPlus className="size-3.5" />} Add {planned.length} session{planned.length === 1 ? '' : 's'}

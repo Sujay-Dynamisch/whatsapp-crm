@@ -160,7 +160,7 @@ async function main() {
     .insert({
       account_id: ACCOUNT_ID,
       name: JOURNEY_NAME,
-      description: 'Webinar registration → reminders → 7 AM check-in → conversion menu → 15-day nurture (Lead Lifecycle Flow).',
+      description: 'Webinar registration → reminders → 7 AM check-in → conversion menu → nurture (Lead Lifecycle Flow).',
       status: 'draft',
       ...triggerColumns(graph),
       graph,

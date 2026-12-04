@@ -42,6 +42,31 @@ async function describe(key: { apiKey: string; model: string }, url: string): Pr
   return text ? text.slice(0, 500) : null
 }
 
+/**
+ * Describe one customer image now (stored in `messages.transcript`) and
+ * return the description; an already-described image returns its stored
+ * text. No OpenAI key / failure → null. Never throws.
+ */
+export async function describeImageMessage(
+  db: SupabaseClient,
+  config: AiConfig,
+  messageId: string,
+): Promise<string | null> {
+  try {
+    const { data: m } = await db.from('messages').select('id, media_url, transcript').eq('id', messageId).maybeSingle()
+    if (!m) return null
+    if (m.transcript) return m.transcript as string
+    const key = openAiKey(config)
+    if (!key || !m.media_url) return null
+    const text = await describe(key, m.media_url as string).catch(() => null)
+    if (text) await db.from('messages').update({ transcript: text }).eq('id', m.id)
+    return text
+  } catch (err) {
+    console.warn('[ai vision] describe failed:', err instanceof Error ? err.message : err)
+    return null
+  }
+}
+
 /** Describe this conversation's recent, not-yet-described customer images. Never throws. */
 export async function describeRecentImages(db: SupabaseClient, config: AiConfig, conversationId: string): Promise<void> {
   try {

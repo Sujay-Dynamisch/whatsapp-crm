@@ -425,7 +425,7 @@ export const GUIDES: Record<string, Guide> = {
           { label: '1. Registration', text: 'Confirmation message with date, time and link.' },
           { label: '2. Reminders', text: 'Reminders before the session.' },
           { label: '3. After the webinar', text: 'Check-in message with buttons (join, payment, testimonials, call me…).' },
-          { label: '4. Follow-ups', text: 'Every 2 days for up to 15 days, until they pay, close or say no.' },
+          { label: '4. Follow-ups', text: 'Up to 3 messages, every 3 days (2 for leads who never replied), until they pay, close or say no. Stops early if they are not read, and never more than 1 marketing message per 48 hours.' },
           { label: 'Payment link', text: 'Sent at most once automatically — or when the person asks for it.' },
         ],
       },

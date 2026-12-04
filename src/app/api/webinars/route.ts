@@ -3,7 +3,7 @@
 //   GET   upcoming sessions (+ last 7 days) with booked-lead counts,
 //         timing rules, and a low-schedule warning
 //   POST  { dates: ['YYYY-MM-DD', …], time?: 'HH:MM', link? }
-//         add sessions (time defaults to the weekday / weekend default)
+//         add sessions (time defaults to the Mon–Sat / Sunday default)
 // ============================================================
 
 import { NextResponse } from 'next/server';

@@ -2682,7 +2682,7 @@
     "noAnswerTimes": "Não atendeu ×{count}",
     "backToNurture": "Voltar para a nutrição",
     "backToNurtureTitle": "Colocar {name} de volta na nutrição?",
-    "backToNurtureBody": "Use quando não conseguir falar com a pessoa. A solicitação é fechada e ela volta a receber as mensagens de nutrição (11h a cada 2 dias, depois perdida após 15 dias).",
+    "backToNurtureBody": "Use quando não conseguir falar com a pessoa. A solicitação é fechada e ela volta a receber as mensagens de nutrição (até 3 às 11h, a cada 3 dias, depois perdida).",
     "backedToNurture": "De volta à nutrição — solicitação fechada",
     "followMessaged": "Marcado como não atendeu — enviamos “tentamos ligar para você”",
     "followMessagedHint": "{left, plural, one {Mais um “Não atendeu” a coloca de volta na nutrição.} other {Mais # “Não atendeu” a colocam de volta na nutrição.}}",
@@ -2932,6 +2932,8 @@
     },
     "condition": {
       "feature_enabled": "Recurso está ativo",
+      "marketing_engaged": "Ainda lê nosso marketing",
+      "marketing_rested": "Sem marketing nas últimas 48 h",
       "replied": "Respondeu",
       "clicked_button": "Tocou em um botão",
       "has_tag": "Tem uma etiqueta",

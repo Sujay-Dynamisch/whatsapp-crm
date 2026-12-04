@@ -25,9 +25,13 @@ export function istToUtc(date: string, time: string): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
+/**
+ * Does this IST date use the "weekend" timings (afternoon session)? Sunday
+ * only: since Dec 2026 Saturday is an 8 PM evening session like Mon–Fri.
+ * Keep in step with the journey's schedule code (scripts/swapnil/journey-graph.ts).
+ */
 export function isWeekendDate(date: string): boolean {
-  const d = new Date(`${date}T12:00:00+05:30`).getUTCDay();
-  return d === 0 || d === 6;
+  return new Date(`${date}T12:00:00+05:30`).getUTCDay() === 0;
 }
 
 export interface Readiness {

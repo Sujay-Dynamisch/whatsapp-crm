@@ -347,8 +347,62 @@ async function evaluateCondition(
       const s = await scope();
       return compare(cfg.op ?? 'equals', evaluateValue(cfg.left ?? '', s), evaluateValue(cfg.right ?? '', s));
     }
+    case 'marketing_engaged':
+      return marketingEngaged(db, e, now, cfg);
+    case 'marketing_rested':
+      return marketingRested(db, e, now, cfg);
   }
   return false;
+}
+
+/** Template sends to this contact (any run), newest first. */
+async function templateSends(db: SupabaseClient, e: EnrollmentRow, cfg: NodeConfigs['condition'], sinceIso: string) {
+  let q = db
+    .from('journey_messages')
+    .select('template_name, status, created_at')
+    .eq('account_id', e.account_id)
+    .eq('contact_id', e.contact_id)
+    .eq('kind', 'template')
+    .gte('created_at', sinceIso);
+  if (cfg.templates?.length) q = q.in('template_name', cfg.templates);
+  const { data } = await q.order('created_at', { ascending: false }).limit(20);
+  const rows = (data ?? []) as { template_name: string | null; status: string; created_at: string }[];
+  return rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
+
+/**
+ * 'marketing_engaged': "no" when the last `limit` (default 2) marketing
+ * templates since the contact's last message were all ignored — refused by
+ * Meta (failed) or delivered but never read after 24h. Meta rates quality on
+ * engagement, so we stop marketing to people who don't read it.
+ */
+async function marketingEngaged(db: SupabaseClient, e: EnrollmentRow, now: Date, cfg: NodeConfigs['condition']): Promise<boolean> {
+  const limit = Math.max(1, Number(cfg.limit) || 2);
+  const { data: conv } = await db
+    .from('conversations')
+    .select('last_customer_message_at')
+    .eq('account_id', e.account_id)
+    .eq('contact_id', e.contact_id)
+    .maybeSingle();
+  const since = conv?.last_customer_message_at ?? '1970-01-01T00:00:00Z';
+  const rows = (await templateSends(db, e, cfg, since)).slice(0, limit);
+  if (rows.length < limit) return true;
+  const day = 24 * 3600_000;
+  const ignored = (r: (typeof rows)[number]) =>
+    r.status === 'failed' || (r.status !== 'read' && now.getTime() - new Date(r.created_at).getTime() >= day);
+  return !rows.every(ignored);
+}
+
+/**
+ * 'marketing_rested': "no" when a marketing template reached this contact in
+ * the last `hours` (default 48) — at most one per person per window.
+ * Refused (failed) sends don't count: they never reached the person.
+ */
+async function marketingRested(db: SupabaseClient, e: EnrollmentRow, now: Date, cfg: NodeConfigs['condition']): Promise<boolean> {
+  const hours = Math.max(1, Number(cfg.hours) || 48);
+  // 1h grace: the same 11 AM slot two days later counts as 48h (ticks run a few seconds late).
+  const rows = await templateSends(db, e, cfg, new Date(now.getTime() - (hours - 1) * 3600_000).toISOString());
+  return !rows.some((r) => r.status !== 'failed');
 }
 
 async function windowOpen(db: SupabaseClient, e: EnrollmentRow, now: Date): Promise<boolean> {
