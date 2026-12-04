@@ -137,6 +137,7 @@ async function leadSection(db: SupabaseClient, accountId: string, contactId: str
   if (has('unsubscribe')) status = 'OPTED OUT — they sent STOP; answer only what they ask, never promote.';
   else if (has('paid') || (fullyPaid ?? 0) > 0) status = 'CUSTOMER — paid in full, enrolled in the program.';
   else if (has('customer')) status = 'CUSTOMER — paid an advance; the remaining balance is handled by their caller.';
+  else if (has('payment_screenshot')) status = 'SAID THEY PAID — sent a payment screenshot; the team is verifying it (not confirmed yet).';
   else if ((claimed ?? 0) > 0) status = 'SAID THEY PAID — the team is verifying the payment (not confirmed yet).';
   else if (has('manually_closed')) status = 'CLOSED — said they are not proceeding (can still come back).';
   else if (has('closed_lost')) status = 'LOST — went quiet through all follow-ups (can still come back).';

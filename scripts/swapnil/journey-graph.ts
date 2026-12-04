@@ -5,7 +5,7 @@
 //
 // Timing rules (all IST):
 //   * Msg 1 goes out the moment the lead registers, any time of day.
-//   * Webinar 8 PM weekdays / 3 PM weekends; cutoff 2 PM / 10 AM.
+//   * Webinar 8 PM Mon–Sat / 3 PM Sunday; cutoff 2 PM / 10 AM.
 //     Msg 2 at 2 PM / 11 AM, Msg 3 at 7 PM / 2 PM, check-in 7 AM next day.
 //   * Replies to the lead's own message go out at once.
 //   * Payment nudges are free-form text, so they must land inside
@@ -26,7 +26,7 @@
 import type { JourneyGraph, JourneyNode, JourneyNodeType, NodeConfigs } from '../../src/lib/journeys/graph';
 
 export const JOURNEY_NAME = 'Webinar Funnel — Swapnil Gautam';
-export const TAGS = ['webinar_registered', 'payment_link_sent', 'callback_requested', 'paid', 'manually_closed', 'closed_lost', 'customer'] as const;
+export const TAGS = ['webinar_registered', 'payment_link_sent', 'callback_requested', 'paid', 'manually_closed', 'closed_lost', 'customer', 'payment_screenshot'] as const;
 export type TagIds = Record<(typeof TAGS)[number], string>;
 
 /** Marketing templates (Meta category) — what the 48h cap and the engagement stop count. */
@@ -59,8 +59,9 @@ const NOW = Date.parse($input.now || '') || Date.now();`;
 
 // Webinar slot from the contact's IST "added" time (contacts.created_at_ist,
 // migration 055), per the lifecycle flow's cutoff rules:
-//   Weekday (Mon–Fri): before 2:00 PM → today's 8:00 PM webinar, else next day's.
-//   Weekend (Sat–Sun): before 10:00 AM → today's 3:00 PM webinar, else next day's.
+//   Mon–Sat: before 2:00 PM → today's 8:00 PM webinar, else next day's.
+//   Sunday:  before 10:00 AM → today's 3:00 PM webinar, else next day's.
+//   ("weekend" timings = Sunday only; Saturday is 8 PM since Dec 2026.)
 //   Msg 2 at 2 PM (weekday) / 11 AM (weekend); Msg 3 at 7 PM / 2 PM;
 //   check-in at 7 AM the day after the webinar.
 // The "next day" uses its own weekday/weekend timings. Outputs carry
@@ -96,8 +97,7 @@ if (W && W.sessions && W.sessions.length) {
   // (A Sat 3 PM → Sat 8 PM re-time at 3:30 PM Fri moved leads to Fri 8 PM.)
   const old = moved && nodes && nodes.schedule && nodes.schedule.start_iso ? Date.parse(String(nodes.schedule.start_iso).slice(0, 19) + 'Z') : 0;
   const book = (sess, st) => {
-    const wd = new Date(st).getUTCDay();
-    const we = wd === 0 || wd === 6;
+    const we = new Date(st).getUTCDay() === 0; // Sunday timings (Saturday = weekday)
     const m2 = st - (we ? R.weekend_msg2_min : R.weekday_msg2_min) * 60e3;
     const h = new Date(st).getUTCHours();
     const tt = timeText(st);
@@ -128,7 +128,7 @@ if (W && W.sessions && W.sessions.length) {
   let today = null;
   for (const sess of W.sessions) {
     const st = Date.parse(String(sess.start_iso).slice(0, 19) + 'Z');
-    const we = new Date(st).getUTCDay() === 0 || new Date(st).getUTCDay() === 6;
+    const we = new Date(st).getUTCDay() === 0; // Sunday timings (Saturday = weekday)
     if (moved && old && st < Math.floor(old / DAY) * DAY + (target === 'next' ? DAY : 0)) continue;
     if (moved ? st >= base + 30 * 60e3 : base < st - (we ? R.weekend_cutoff_min : R.weekday_cutoff_min) * 60e3) return book(sess, st);
     // Rule 3 candidate: today's session, past the cut-off but 30+ min away.
@@ -140,8 +140,7 @@ if (W && W.sessions && W.sessions.length) {
 let day = Math.floor(base / DAY) * DAY;
 let start = 0, msg2 = 0, msg3 = 0, weekend = false;
 for (let i = 0; i < 8; i++) {
-  const wd = new Date(day).getUTCDay();
-  weekend = wd === 0 || wd === 6;
+  weekend = new Date(day).getUTCDay() === 0; // Sunday 3 PM; Mon–Sat 8 PM
   start = day + (weekend ? 15 : 20) * H;
   msg2 = day + (weekend ? 11 : 14) * H;
   msg3 = day + (weekend ? 14 : 19) * H;
@@ -232,7 +231,8 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
     trigger_type: 'contact_created',
     contact_source: 'api',
     // 'customer' = any payment (advance too): a buyer gets no more sales messages.
-    exit_tag_ids: [tag.paid, tag.manually_closed, tag.customer],
+    // 'payment_screenshot' = sent a payment receipt (src/lib/payments/screenshot.ts): stop while the team verifies.
+    exit_tag_ids: [tag.paid, tag.manually_closed, tag.customer, tag.payment_screenshot],
     // Callback follow-ups (Callbacks page): "No answer" → cb_missed; 2nd
     // "No answer", "Back to nurture" or 48h without action → Stage C.
     callback_missed_node: 'cb_missed',

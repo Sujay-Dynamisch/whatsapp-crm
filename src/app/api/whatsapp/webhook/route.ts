@@ -42,6 +42,7 @@ import { isUnsubscribeText, tagContactAsUnsubscribed } from '@/lib/contacts/unsu
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 import { checkAndMarkBot, isCertainAutoReply } from '@/lib/contacts/bot-detect'
 import { approvedTestimonials, isTestimonialRequest, testimonialsMessage } from '@/lib/contacts/testimonials'
+import { handlePaymentScreenshot } from '@/lib/payments/screenshot'
 import { engineSendText } from '@/lib/flows/meta-send'
 
 // The `after()` callback in POST runs within this route's max duration.
@@ -933,6 +934,21 @@ async function processMessage(
   // This one message is a WhatsApp Business greeting / away reply (the person
   // may still be real): don't answer it and don't treat it as their reply.
   const skipAuto = isBot || (message.type === 'text' && isCertainAutoReply(contentText));
+
+  // A payment screenshot (image read by the AI's vision model): tag the
+  // lead `payment_screenshot` (a journey exit tag → their journey stops)
+  // and alert their caller to verify. Runs even when the AI is off here.
+  if (!skipAuto && message.type === 'image') {
+    await timed('payment_screenshot', () =>
+      handlePaymentScreenshot(supabaseAdmin(), {
+        accountId,
+        contactId: contactRecord.id,
+        conversationId: conversation.id,
+        messageId: insertedRows[0].id as string,
+        ownerUserId: configOwnerUserId,
+      })
+    );
+  }
 
   // Journeys (migration 050): any customer message resumes their "wait
   // for reply" steps; a button tap can also start a journey. Never throws.

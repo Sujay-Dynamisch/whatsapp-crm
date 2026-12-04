@@ -353,9 +353,9 @@ describe('graph', () => {
     }
   });
 
-  it('stops the run on paid / manually_closed / customer (kill switch)', () => {
+  it('stops the run on paid / manually_closed / customer / payment_screenshot (kill switch)', () => {
     const t = buildJourney(TAG_IDS, 'owner').nodes.find((n) => n.type === 'trigger')!.config as NodeConfigs['trigger'];
-    expect(t.exit_tag_ids).toEqual([TAG_IDS.paid, TAG_IDS.manually_closed, TAG_IDS.customer]);
+    expect(t.exit_tag_ids).toEqual([TAG_IDS.paid, TAG_IDS.manually_closed, TAG_IDS.customer, TAG_IDS.payment_screenshot]);
     expect(t.contact_source).toBe('api');
   });
 });
@@ -363,7 +363,7 @@ describe('graph', () => {
 // ============================================================
 // Registration → Msg 1–3 → check-in, per cutoff rule
 // ============================================================
-describe('registration schedule (cutoffs: weekdays 2 PM, weekends 10 AM)', () => {
+describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 10 AM)', () => {
   const firstFour = async (when: string, until: string) => {
     await register(when);
     await runUntil(until);
@@ -402,23 +402,44 @@ describe('registration schedule (cutoffs: weekdays 2 PM, weekends 10 AM)', () =>
     expect(sent[0].params?.[1]).toBe('Wed, 4 Nov 2026');
   });
 
-  it('Friday after 2 PM → Saturday’s 3 PM webinar with weekend timings', async () => {
+  it('Friday after 2 PM → Saturday’s 8 PM webinar with weekday timings', async () => {
     expect(await firstFour('2026-11-06 16:00', '2026-11-08 08:00')).toEqual([
       'Fri 06 16:00 sg_registration_confirmed',
-      'Sat 07 11:00 sg_webinar_session_reminder',
       'Sat 07 14:00 sg_webinar_session_reminder',
+      'Sat 07 19:00 sg_webinar_session_reminder',
       'Sun 08 07:00 sg_webinar_followup',
     ]);
-    expect(sent[0].params?.slice(1, 3)).toEqual(['Sat, 7 Nov 2026', '3:00 PM IST']);
+    expect(sent[0].params?.slice(1, 3)).toEqual(['Sat, 7 Nov 2026', '8:00 PM IST']);
+    expect(sent[1].params?.[1]).toBe('coming up tonight at 8:00 PM');
+  });
+
+  it('Saturday before 2 PM → same-day 8 PM webinar (Saturday is no longer a 3 PM day)', async () => {
+    expect(await firstFour('2026-11-07 13:00', '2026-11-08 08:00')).toEqual([
+      'Sat 07 13:00 sg_registration_confirmed',
+      'Sat 07 14:00 sg_webinar_session_reminder',
+      'Sat 07 19:00 sg_webinar_session_reminder',
+      'Sun 08 07:00 sg_webinar_followup',
+    ]);
+    expect(sent[0].params?.slice(1, 3)).toEqual(['Sat, 7 Nov 2026', '8:00 PM IST']);
+  });
+
+  it('Saturday after 2 PM → Sunday’s 3 PM webinar with Sunday timings', async () => {
+    expect(await firstFour('2026-11-07 15:00', '2026-11-09 08:00')).toEqual([
+      'Sat 07 15:00 sg_registration_confirmed',
+      'Sun 08 11:00 sg_webinar_session_reminder',
+      'Sun 08 14:00 sg_webinar_session_reminder',
+      'Mon 09 07:00 sg_webinar_followup',
+    ]);
+    expect(sent[0].params?.slice(1, 3)).toEqual(['Sun, 8 Nov 2026', '3:00 PM IST']);
     expect(sent[1].params?.[1]).toBe('this afternoon at 3:00 PM');
   });
 
-  it('weekend before 10 AM → same-day 3 PM webinar', async () => {
-    expect(await firstFour('2026-11-07 09:00', '2026-11-08 08:00')).toEqual([
-      'Sat 07 09:00 sg_registration_confirmed',
-      'Sat 07 11:00 sg_webinar_session_reminder',
-      'Sat 07 14:00 sg_webinar_session_reminder',
-      'Sun 08 07:00 sg_webinar_followup',
+  it('Sunday before 10 AM → same-day 3 PM webinar', async () => {
+    expect(await firstFour('2026-11-08 09:00', '2026-11-09 08:00')).toEqual([
+      'Sun 08 09:00 sg_registration_confirmed',
+      'Sun 08 11:00 sg_webinar_session_reminder',
+      'Sun 08 14:00 sg_webinar_session_reminder',
+      'Mon 09 07:00 sg_webinar_followup',
     ]);
   });
 
@@ -817,6 +838,16 @@ describe('STOP / kill switch', () => {
     await reply('stop', '2026-11-02 11:00');
     await runUntil('2026-11-30 00:00');
     expect(log()).toEqual(['Mon 02 10:00 sg_registration_confirmed']);
+    expect(run().status).toBe('exited');
+  });
+
+  it('payment screenshot (payment_screenshot tag) mid-journey → stops, nothing more', async () => {
+    await register('2026-11-02 10:00');
+    await runUntil('2026-11-02 15:00'); // after Msg 2
+    addTag('c1', TAG_IDS.payment_screenshot);
+    const count = sent.length;
+    await runUntil('2026-11-30 00:00');
+    expect(sent.length).toBe(count); // no reminder, check-in or follow-ups
     expect(run().status).toBe('exited');
   });
 
@@ -1516,6 +1547,27 @@ describe('Webinar Schedule safety (098) and no duplicate sends', () => {
     link: null,
     status: 'scheduled',
     ...extra,
+  });
+
+  it('Webinar Schedule: Saturday 8 PM session uses Mon–Sat timings (cut-off 2 PM, reminders 2 PM / 7 PM)', async () => {
+    tables.webinar_sessions = [session('2026-11-07 20:00'), session('2026-11-08 15:00')];
+    await register('2026-11-07 13:30');
+    await runUntil('2026-11-08 08:00');
+    expect(log().slice(0, 4)).toEqual([
+      'Sat 07 13:30 sg_registration_confirmed',
+      'Sat 07 14:00 sg_webinar_session_reminder',
+      'Sat 07 19:00 sg_webinar_session_reminder',
+      'Sun 08 07:00 sg_webinar_followup',
+    ]);
+    expect(sent[0].params?.slice(1, 3)).toEqual(['Sat, 7 Nov 2026', '8:00 PM IST']);
+  });
+
+  it('Webinar Schedule: Saturday after 2 PM → Sunday 3 PM (Sunday timings)', async () => {
+    tables.webinar_sessions = [session('2026-11-07 20:00'), session('2026-11-08 15:00')];
+    await register('2026-11-07 14:30');
+    expect(sent[0].params?.slice(1, 3)).toEqual(['Sun, 8 Nov 2026', '3:00 PM IST']);
+    await runUntil('2026-11-08 15:00');
+    expect(log().slice(1, 3)).toEqual(['Sun 08 11:00 sg_webinar_session_reminder', 'Sun 08 14:00 sg_webinar_session_reminder']);
   });
 
   it('a run another worker took over is never sent twice', async () => {

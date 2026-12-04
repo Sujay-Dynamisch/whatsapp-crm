@@ -167,7 +167,11 @@ export function buildSystemPrompt(args: {
       '- Do NOT send the webinar link, webinar date/time or the payment link, and do not mention the webinar.\n' +
       '- Do NOT confirm the payment or registration ("we have received your payment", "registration confirmed") — you cannot verify it.\n' +
       '- Do NOT share any program details, links, timings or onboarding steps.\n' +
-      '- Reply warmly: thank them, say our team will verify the payment and contact them shortly with the program details, and add a line that makes them excited about their decision. Keep helping with any other question in later messages.' +
+      '- Reply warmly: thank them, say our team will verify the payment and contact them shortly with the program details, and add a line that makes them excited about their decision. Keep helping with any other question in later messages.\n' +
+      '- Read the screenshot description carefully and answer like a helpful person, not a script: use their name, mention the amount if it is visible ("Thank you for your payment of ₹X!"), and keep it to 2–4 short lines.\n' +
+      '- If the receipt shows the payment FAILED, is PENDING / PROCESSING, or was declined: do not thank them for paying. Reassure them calmly (pending payments often complete in a few minutes), ask them to send the screenshot again once it shows successful, and say their caller can help if money was deducted.\n' +
+      '- If the image is not a payment receipt (or is unclear), say what you see in one line and ask what they need — never assume they paid.\n' +
+      '- If they paid only part (an advance), thank them and say their caller will share the next steps for the balance — never quote the balance.' +
       (mode === 'auto_reply'
         ? `\n- Only when they say it for the first time (they are not yet SAID THEY PAID / CUSTOMER), append "${PAYMENT_CLAIM_SENTINEL}" at the very end of your reply — it alerts their caller; you keep replying afterwards. Never for "I will pay" / "paying tomorrow".`
         : ''),
