@@ -453,8 +453,7 @@ export default function WebinarsPage() {
                 </label>
                 {([
                   ['cutoff', 'Stop booking this session (registrations after go to the next one)'],
-                  ['msg2', 'Reminder 1 (Msg 2)'],
-                  ['msg3', 'Reminder 2 — "starting soon" (Msg 3)'],
+                  ['msg3', 'Reminder — "starting soon"'],
                 ] as const).map(([f, label]) => {
                   const key = `${k}_${f}_min` as keyof Rules;
                   return (

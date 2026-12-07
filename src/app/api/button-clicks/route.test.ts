@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   rpcArgs: null as Record<string, string> | null,
   rpcError: null as { message: string } | null,
   recentFilters: {} as Record<string, unknown>,
+  rows: [] as Record<string, unknown>[],
 }));
 
 vi.mock('@/lib/auth/account', async () => {
@@ -26,10 +27,11 @@ vi.mock('@/lib/auth/account', async () => {
               select: () => b,
               eq: (c: string, v: unknown) => ((state.recentFilters[c] = v), b),
               gte: (c: string, v: unknown) => ((state.recentFilters[`${c}>=`] = v), b),
+              lt: (c: string, v: unknown) => ((state.recentFilters[`${c}<`] = v), b),
               order: () => b,
               limit: () => b,
               then: (r: (v: unknown) => unknown) =>
-                Promise.resolve({ data: [{ id: 'click-1' }], error: null }).then(r),
+                Promise.resolve({ data: state.rows, error: null }).then(r),
             };
             return b;
           },
@@ -48,6 +50,7 @@ beforeEach(() => {
   state.rpcArgs = null;
   state.rpcError = null;
   state.recentFilters = {};
+  state.rows = [{ id: 'click-1', clicked_at: '2026-12-01T10:00:00Z', button_text: 'Ready to Join', contact_id: 'c1' }];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -55,10 +58,12 @@ describe('GET /api/button-clicks', () => {
   it('returns the summary and recent clicks for the caller’s account', async () => {
     const res = await get('?days=7');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    expect(await res.json()).toMatchObject({
       days: 7,
       summary: { totals: { clicks: 3 } },
-      recent: [{ id: 'click-1' }],
+      recent: state.rows,
+      daily: [{ date: '2026-12-01', button: 'Ready to Join', clicks: 1, people: 1 }],
+      dailyTruncated: false,
     });
     expect(state.recentFilters.account_id).toBe('acct-1');
     const from = new Date(state.rpcArgs!.p_from).getTime();
@@ -88,6 +93,30 @@ describe('GET /api/button-clicks', () => {
     const res3 = await get('?days=0');
     expect(res3.status).toBe(200);
     expect((await res3.json()).days).toBe(0);
+  });
+
+  it('custom range: both ends used; invalid or over a year → 400', async () => {
+    const res = await get('?days=custom&from=2026-11-01T00:00:00.000Z&to=2026-11-08T00:00:00.000Z');
+    expect(res.status).toBe(200);
+    expect((await res.json()).days).toBe('custom');
+    expect(state.rpcArgs).toEqual({ p_from: '2026-11-01T00:00:00.000Z', p_to: '2026-11-08T00:00:00.000Z' });
+    expect(state.recentFilters['clicked_at<']).toBe('2026-11-08T00:00:00.000Z');
+    expect((await get('?days=custom&from=nope&to=2026-11-08T00:00:00.000Z')).status).toBe(400);
+    expect((await get('?days=custom&from=2026-11-08T00:00:00.000Z&to=2026-11-01T00:00:00.000Z')).status).toBe(400);
+    expect((await get('?days=custom&from=2024-01-01T00:00:00.000Z&to=2026-01-01T00:00:00.000Z')).status).toBe(400);
+  });
+
+  it('daily log: per local day and button; apostrophe variants merged; people counted once', async () => {
+    state.rows = [
+      { clicked_at: '2026-12-01T19:00:00Z', button_text: 'Couldn’t attend', contact_id: 'c1' }, // 2 Dec 00:30 IST
+      { clicked_at: '2026-12-01T20:00:00Z', button_text: "Couldn't attend", contact_id: 'c1' },
+      { clicked_at: '2026-12-01T10:00:00Z', button_text: "Couldn't attend", contact_id: 'c2' }, // 1 Dec IST
+    ];
+    const data = await (await get('?days=7&tz=-330')).json();
+    expect(data.daily).toEqual([
+      { date: '2026-12-02', button: "Couldn't attend", clicks: 2, people: 1 },
+      { date: '2026-12-01', button: "Couldn't attend", clicks: 1, people: 1 },
+    ]);
   });
 
   it('falls back to 30 days for unsupported ranges', async () => {

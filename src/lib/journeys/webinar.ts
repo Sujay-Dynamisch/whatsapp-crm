@@ -3,7 +3,9 @@
 //
 // A code step that mentions `webinar` gets `webinar` in its input:
 //   { sessions: [{ start_iso: 'YYYY-MM-DDTHH:MM:SS+05:30', link }],
-//     rules: { weekday/weekend cutoff/msg2/msg3 minutes, checkin_hour } }
+//     rules: { weekday/weekend cutoff/msg3 minutes, checkin_hour } }
+// (msg2 = the old 2 PM / 11 AM reminder, removed Dec 2026; its columns are
+// kept in the table but no longer used or editable.)
 // or null when the account doesn't use the schedule (the journey then
 // keeps its built-in daily rule). Upcoming scheduled sessions only.
 // ============================================================

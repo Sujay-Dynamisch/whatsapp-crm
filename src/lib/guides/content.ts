@@ -340,7 +340,7 @@ export const GUIDES: Record<string, Guide> = {
           { label: 'Cut-off', text: 'Registrations after this time go to the next scheduled session. If there is none, today’s session if it is 30+ minutes away.' },
           { label: 'Queue', tone: 'amber', text: 'No suitable session? The lead waits with no message. When you add a session they are booked and get their confirmation.' },
           { label: 'Add the session', tone: 'rose', text: 'Owner and admins are alerted at 1 PM and 2 PM if tomorrow’s session is missing (and every 3 hours while people wait). A red badge shows in the top bar.' },
-          { label: 'Reminder 2 / 3', text: 'How many minutes before the session the reminders are sent.' },
+          { label: 'Reminder', text: 'How long before the session the one “starting soon” reminder is sent (1 hour by default).' },
           { label: 'Check-in hour', text: 'When the “how was the webinar?” message is sent after the session.' },
         ],
       },
@@ -423,7 +423,7 @@ export const GUIDES: Record<string, Guide> = {
         title: 'The webinar journey in simple words',
         items: [
           { label: '1. Registration', text: 'Confirmation message with date, time and link.' },
-          { label: '2. Reminders', text: 'Reminders before the session.' },
+          { label: '2. Reminder', text: 'One reminder 1 hour before the session.' },
           { label: '3. After the webinar', text: 'Check-in message with buttons (join, payment, testimonials, call me…).' },
           { label: '4. Follow-ups', text: 'Up to 3 messages, every 3 days (2 for leads who never replied), until they pay, close or say no. Stops early if they are not read, and never more than 1 marketing message per 48 hours.' },
           { label: 'Payment link', text: 'Sent at most once automatically — or when the person asks for it.' },

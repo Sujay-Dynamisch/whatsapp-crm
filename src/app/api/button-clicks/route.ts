@@ -1,5 +1,7 @@
 // ============================================================
 // GET /api/button-clicks?days=30[&broadcast_id=…]   (migration 046)
+//     ?days=custom&from=<ISO>&to=<ISO>  — any range (max 366 days)
+//     &tz=<Date#getTimezoneOffset>     — local days for the daily log
 //
 // Summary + recent taps for the Button Clicks tab. Any account member
 // may read. Gated by the 'button_analytics' feature (middleware path
@@ -13,6 +15,13 @@ import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 const RANGES = [7, 30, 90, 365];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RECENT_LIMIT = 500;
+const DAILY_LIMIT = 20000;
+const DAY_MS = 864e5;
+
+/** Local YYYY-MM-DD of an instant for a viewer `offsetMin` (getTimezoneOffset) from UTC. */
+function localDay(iso: string, offsetMin: number): string {
+  return new Date(Date.parse(iso) - offsetMin * 60_000).toISOString().slice(0, 10);
+}
 
 export async function GET(request: Request) {
   try {
@@ -25,11 +34,21 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Invalid broadcast_id' }, { status: 400 });
     }
 
-    const to = new Date();
+    const tz = Math.max(-840, Math.min(840, Number(url.searchParams.get('tz')) || 0));
+    let to = new Date();
     let from: Date;
-    let days: number | 'today';
+    let days: number | 'today' | 'custom';
 
-    if (rawDays === 'today' || rawDays === '0') {
+    if (rawDays === 'custom') {
+      const f = new Date(url.searchParams.get('from') ?? '');
+      const t = new Date(url.searchParams.get('to') ?? '');
+      if (isNaN(f.getTime()) || isNaN(t.getTime()) || f >= t || t.getTime() - f.getTime() > 366 * DAY_MS) {
+        return NextResponse.json({ error: 'Pick a valid date range (up to 1 year)' }, { status: 400 });
+      }
+      days = 'custom';
+      from = f;
+      to = t;
+    } else if (rawDays === 'today' || rawDays === '0') {
       days = rawDays === '0' ? 0 : 'today';
       const fromParam = url.searchParams.get('from');
       if (fromParam && !isNaN(new Date(fromParam).getTime())) {
@@ -60,6 +79,7 @@ export async function GET(request: Request) {
       )
       .eq('account_id', accountId)
       .gte('clicked_at', from.toISOString())
+      .lt('clicked_at', to.toISOString())
       .order('clicked_at', { ascending: false })
       .limit(RECENT_LIMIT);
     if (broadcastId) recentQuery = recentQuery.eq('broadcast_id', broadcastId);
@@ -70,7 +90,45 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Failed to load button clicks' }, { status: 500 });
     }
 
-    return NextResponse.json({ days, summary, recent: recent ?? [] });
+    // Daily log: taps and people per local day and button.
+    let dailyQuery = supabase
+      .from('button_clicks')
+      .select('clicked_at, button_text, button_payload, contact_id')
+      .eq('account_id', accountId)
+      .gte('clicked_at', from.toISOString())
+      .lt('clicked_at', to.toISOString())
+      .order('clicked_at', { ascending: false })
+      .limit(DAILY_LIMIT);
+    if (broadcastId) dailyQuery = dailyQuery.eq('broadcast_id', broadcastId);
+    const { data: dailyRows, error: dailyErr } = await dailyQuery;
+    if (dailyErr) {
+      console.error('[button-clicks] daily failed:', dailyErr.message);
+      return NextResponse.json({ error: 'Failed to load button clicks' }, { status: 500 });
+    }
+    const cells = new Map<string, { date: string; button: string; clicks: number; people: Set<string> }>();
+    for (const r of dailyRows ?? []) {
+      const date = localDay(r.clicked_at as string, tz);
+      // Same words, different apostrophes (’ vs ') → one button.
+      const button = String(r.button_text || r.button_payload || '—').replace(/[’‘]/g, "'").trim();
+      const key = `${date}|${button.toLowerCase()}`;
+      const cell = cells.get(key) ?? { date, button, clicks: 0, people: new Set<string>() };
+      cell.clicks++;
+      if (r.contact_id) cell.people.add(r.contact_id as string);
+      cells.set(key, cell);
+    }
+    const daily = [...cells.values()]
+      .map((c) => ({ date: c.date, button: c.button, clicks: c.clicks, people: c.people.size }))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.clicks - a.clicks);
+
+    return NextResponse.json({
+      days,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      summary,
+      recent: recent ?? [],
+      daily,
+      dailyTruncated: (dailyRows ?? []).length >= DAILY_LIMIT,
+    });
   } catch (error) {
     return toErrorResponse(error);
   }

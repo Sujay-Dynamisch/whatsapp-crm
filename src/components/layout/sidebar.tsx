@@ -3,14 +3,15 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { areaForPath } from "@/lib/auth/permissions";
 import { useTotalUnread } from "@/hooks/use-total-unread";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
 import { useOpenCallbacks } from "@/hooks/use-open-callbacks";
-import { CalendarClock, MessageSquareWarning,
+import { CalendarClock, MessageSquareWarning, Filter, IndianRupee,
   Bell,
   Bot,
   Crown,
@@ -100,6 +101,8 @@ interface NavItem {
   beta?: boolean;
   /** Hidden when the system admin switched this feature off (migration 045). */
   feature?: Feature;
+  /** Owners, admins and staff only — hidden for callers (scoped to their own leads). */
+  staffOnly?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -113,6 +116,8 @@ const navItems: NavItem[] = [
   { href: "/callbacks", labelKey: "callbacks", icon: PhoneCall, feature: "callbacks" },
   { href: "/payments", labelKey: "payments", icon: Wallet, feature: "payments" },
   { href: "/conversions", labelKey: "conversions", icon: BadgeCheck, feature: "payments" },
+  { href: "/funnel", labelKey: "funnel", icon: Filter, feature: "journeys", staffOnly: true },
+  { href: "/message-costs", labelKey: "messageCosts", icon: IndianRupee, staffOnly: true },
   { href: "/callers", labelKey: "callers", icon: UserCog, feature: "caller_management" },
   { href: "/webinars", labelKey: "webinars", icon: CalendarClock, feature: "webinar_schedule" },
   { href: "/failed-messages", labelKey: "failedMessages", icon: MessageSquareWarning, feature: "failed_messages" },
@@ -143,6 +148,18 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const totalUnread = useTotalUnread();
   const unreadNotifications = useUnreadNotifications();
   const openCallbacks = useOpenCallbacks(hasFeature("callbacks"));
+  // Callers (086) don't see staff-only pages (funnel, message costs).
+  const [callerScoped, setCallerScoped] = useState(true);
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    void createClient()
+      .rpc("my_caller_restricted")
+      .then(({ data, error }) => alive && setCallerScoped(!error && data === true));
+    return () => {
+      alive = false;
+    };
+  }, [user]);
   // Only surface the account-name strip when it actually carries
   // information. A solo user's personal account is named after them
   // (the 017 signup trigger seeds it from `full_name`), so showing it
@@ -251,6 +268,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               ))}
             {!profileLoading && navItems
               .filter((item) => !item.feature || hasFeature(item.feature))
+              .filter((item) => !item.staffOnly || (!callerScoped && accountRole !== "viewer"))
               // Custom roles (062): areas the role can't see are hidden.
               .filter((item) => {
                 const area = areaForPath(item.href);

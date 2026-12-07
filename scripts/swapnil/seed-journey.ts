@@ -94,6 +94,40 @@ async function fillScheduleLinks(db: SupabaseClient, journeyId: string, write: b
   console.log(write ? `Filled the webinar link for ${fixed} parked run(s).` : `${fixed} parked run(s) need the webinar link filled (dry run).`);
 }
 
+/**
+ * Dec 2026: the 2 PM / 11 AM reminder ("Msg 2") was removed. Runs parked
+ * on its wait move to the remaining reminder's wait (`wait_msg3`, in both
+ * the old and new graph), due at their own reminder time. Guarded on the
+ * run's current state; safe to run before and after the rebuild.
+ */
+const OLD_MSG2_IDS = ['msg2_due', 'wait_msg2', 't2_msg2'];
+async function moveMsg2Runs(db: SupabaseClient, journeyId: string, write: boolean): Promise<void> {
+  const { data, error } = await db
+    .from('journey_enrollments')
+    .select('id, current_node_id, next_run_at, context')
+    .eq('journey_id', journeyId)
+    .eq('status', 'waiting')
+    .in('current_node_id', OLD_MSG2_IDS);
+  if (error) throw error;
+  let moved = 0;
+  for (const run of data ?? []) {
+    const ctx = (run.context ?? {}) as { nodes?: { schedule?: { msg3_iso?: string } } };
+    const at = Date.parse(String(ctx.nodes?.schedule?.msg3_iso ?? ''));
+    const to = new Date(Number.isFinite(at) ? Math.max(at, Date.now()) : Date.now()).toISOString();
+    console.log(`  run ${run.id} @ ${run.current_node_id} → wait_msg3 (${to})`);
+    if (!write) continue;
+    const { error: upErr } = await db
+      .from('journey_enrollments')
+      .update({ wait_kind: 'timer', current_node_id: 'wait_msg3', next_run_at: to })
+      .eq('id', run.id)
+      .eq('status', 'waiting')
+      .eq('current_node_id', run.current_node_id);
+    if (upErr) throw upErr;
+    moved++;
+  }
+  console.log(write ? `Moved ${moved} run(s) off the removed 2 PM reminder.` : `${(data ?? []).length} run(s) on the removed 2 PM reminder (dry run).`);
+}
+
 async function main() {
   const insert = process.argv.includes('--insert') || process.argv.includes('--rebuild');
   const db = await connect();
@@ -120,6 +154,7 @@ async function main() {
 
   const { data: dupe } = await db.from('journeys').select('id, graph').eq('account_id', ACCOUNT_ID).eq('name', JOURNEY_NAME).maybeSingle();
   if (dupe && process.argv.includes('--rebuild')) {
+    await moveMsg2Runs(db, dupe.id, true); // before: wait_msg3 exists in the old graph too
     // Keep what the team filled in on the "Settings" step.
     const old = (dupe.graph as JourneyGraph).nodes.find((n) => n.id === 'settings');
     const settings = graph.nodes.find((n) => n.id === 'settings');
@@ -133,6 +168,7 @@ async function main() {
     console.log(`Rebuilt journey ${dupe.id} (${graph.nodes.length} steps; Settings kept).`);
     await realignNurtureRuns(db, dupe.id, true);
     await fillScheduleLinks(db, dupe.id, true);
+    await moveMsg2Runs(db, dupe.id, true); // after: any run that reached it meanwhile
     return;
   }
   if (dupe && process.argv.includes('--update-code')) {
@@ -148,6 +184,7 @@ async function main() {
     console.log(`Journey "${JOURNEY_NAME}" already exists (${dupe.id}); use --rebuild to replace its graph.`);
     await realignNurtureRuns(db, dupe.id, false);
     await fillScheduleLinks(db, dupe.id, false);
+    await moveMsg2Runs(db, dupe.id, false);
     return;
   }
   if (!process.argv.includes('--insert')) {
@@ -160,7 +197,7 @@ async function main() {
     .insert({
       account_id: ACCOUNT_ID,
       name: JOURNEY_NAME,
-      description: 'Webinar registration → reminders → 7 AM check-in → conversion menu → nurture (Lead Lifecycle Flow).',
+      description: 'Webinar registration → reminder → 7 AM check-in → conversion menu → nurture (Lead Lifecycle Flow).',
       status: 'draft',
       ...triggerColumns(graph),
       graph,

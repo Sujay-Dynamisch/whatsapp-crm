@@ -51,7 +51,9 @@
     "callers": "Callers",
     "webinars": "Webinar Schedule",
     "openCallbacks": "{count} callback requests waiting",
-    "journeys": "Journeys"
+    "journeys": "Journeys",
+    "funnel": "Funnel",
+    "messageCosts": "Message costs"
   },
   "Header": {
     "failedMessages": "Failed messages",
@@ -2760,7 +2762,19 @@
       "template_quick_reply": "Template button",
       "interactive_button": "Interactive button",
       "interactive_list": "List option"
-    }
+    },
+    "customRange": "Custom",
+    "fromDate": "From",
+    "toDate": "To",
+    "showRange": "Show",
+    "dailyLog": "Day by day",
+    "dailyLogHint": "How many taps each button got on each day.",
+    "date": "Date",
+    "taps": "Taps",
+    "people": "People",
+    "otherButtons": "Other",
+    "total": "Total",
+    "dailyTruncated": "Very busy period — only the latest 20,000 taps are counted. Pick a shorter range."
   },
   "SmartSending": {
     "filter": {
