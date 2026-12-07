@@ -11,7 +11,7 @@ import { areaForPath } from "@/lib/auth/permissions";
 import { useTotalUnread } from "@/hooks/use-total-unread";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
 import { useOpenCallbacks } from "@/hooks/use-open-callbacks";
-import { CalendarClock, MessageSquareWarning, Filter, IndianRupee,
+import { CalendarClock, MessageSquareWarning, Filter, IndianRupee, ClipboardList,
   Bell,
   Bot,
   Crown,
@@ -119,6 +119,7 @@ const navItems: NavItem[] = [
   { href: "/funnel", labelKey: "funnel", icon: Filter, feature: "journeys", staffOnly: true },
   { href: "/message-costs", labelKey: "messageCosts", icon: IndianRupee, staffOnly: true },
   { href: "/callers", labelKey: "callers", icon: UserCog, feature: "caller_management" },
+  { href: "/caller-report", labelKey: "callerReport", icon: ClipboardList, feature: "caller_management" },
   { href: "/webinars", labelKey: "webinars", icon: CalendarClock, feature: "webinar_schedule" },
   { href: "/failed-messages", labelKey: "failedMessages", icon: MessageSquareWarning, feature: "failed_messages" },
   { href: "/automations", labelKey: "automations", icon: Zap, feature: "automations" },

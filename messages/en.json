@@ -53,7 +53,8 @@
     "openCallbacks": "{count} callback requests waiting",
     "journeys": "Journeys",
     "funnel": "Funnel",
-    "messageCosts": "Message costs"
+    "messageCosts": "Message costs",
+    "callerReport": "Caller report"
   },
   "Header": {
     "failedMessages": "Failed messages",

@@ -194,6 +194,7 @@ const PATH_RULES: { prefix: string; feature: Feature }[] = [
   { prefix: '/callbacks', feature: 'callbacks' },
   { prefix: '/payments', feature: 'payments' },
   { prefix: '/conversions', feature: 'payments' },
+  { prefix: '/caller-report', feature: 'caller_management' },
   { prefix: '/callers', feature: 'caller_management' },
   { prefix: '/webinars', feature: 'webinar_schedule' },
   { prefix: '/failed-messages', feature: 'failed_messages' },

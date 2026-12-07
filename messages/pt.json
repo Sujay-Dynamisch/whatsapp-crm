@@ -53,7 +53,8 @@
     "openCallbacks": "{count} pedidos de ligação aguardando",
     "journeys": "Jornadas",
     "funnel": "Funil",
-    "messageCosts": "Custo das mensagens"
+    "messageCosts": "Custo das mensagens",
+    "callerReport": "Relatório de atendentes"
   },
   "Header": {
     "failedMessages": "Mensagens com falha",
