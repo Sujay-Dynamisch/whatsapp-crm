@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { formatDistanceToNow } from 'date-fns';
 import {
+  CalendarDays,
   ChevronRight,
   Download,
   Loader2,
@@ -23,8 +24,18 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
-const RANGES = ['today', 7, 30, 90] as const;
+const RANGES = ['today', 7, 30, 90, 'custom'] as const;
 type RangeOption = (typeof RANGES)[number];
+
+/** Most-tapped buttons get their own column in the daily log; the rest go in "Other". */
+const DAILY_COLUMNS = 6;
+
+interface DailyCell {
+  date: string;
+  button: string;
+  clicks: number;
+  people: number;
+}
 
 interface Summary {
   totals: {
@@ -91,6 +102,22 @@ function csvCell(v: string): string {
   return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
+function downloadCsv(rows: (string | number)[][], name: string) {
+  const blob = new Blob(['\uFEFF' + rows.map((r) => r.map((c) => csvCell(String(c))).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/** YYYY-MM-DD of a local date, `back` days ago. */
+function localDate(back = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() - back);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export default function ButtonClicksPage() {
   const t = useTranslations('ButtonClicks');
   const [days, setDays] = useState<RangeOption>(30);
@@ -100,20 +127,31 @@ export default function ButtonClicksPage() {
   const [error, setError] = useState<string | null>(null);
   const [buttonFilter, setButtonFilter] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [daily, setDaily] = useState<DailyCell[]>([]);
+  const [dailyTruncated, setDailyTruncated] = useState(false);
+  // Custom range (local dates, both days included).
+  const [customFrom, setCustomFrom] = useState(() => localDate(6));
+  const [customTo, setCustomTo] = useState(() => localDate(0));
 
-  const load = useCallback(async (range: RangeOption) => {
+  const load = useCallback(async (range: RangeOption, cFrom?: string, cTo?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const fromQuery =
-        range === 'today'
-          ? `&from=${encodeURIComponent(startOfLocalDay().toISOString())}`
-          : '';
-      const res = await fetch(`/api/button-clicks?days=${range}${fromQuery}`);
+      let extra = `&tz=${new Date().getTimezoneOffset()}`;
+      if (range === 'today') extra += `&from=${encodeURIComponent(startOfLocalDay().toISOString())}`;
+      if (range === 'custom') {
+        const f = new Date(`${cFrom}T00:00:00`);
+        const t = new Date(`${cTo}T00:00:00`);
+        t.setDate(t.getDate() + 1); // include the whole last day
+        extra += `&from=${encodeURIComponent(f.toISOString())}&to=${encodeURIComponent(t.toISOString())}`;
+      }
+      const res = await fetch(`/api/button-clicks?days=${range}${extra}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
       setSummary(data.summary);
       setRecent(data.recent ?? []);
+      setDaily(data.daily ?? []);
+      setDailyTruncated(!!data.dailyTruncated);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load');
     } finally {
@@ -122,8 +160,10 @@ export default function ButtonClicksPage() {
   }, []);
 
   useEffect(() => {
-    load(days);
+    if (days !== 'custom') load(days);
   }, [days, load]);
+
+  const customValid = !!customFrom && !!customTo && customFrom <= customTo;
 
   const sourceLabel = (c: RecentClick) =>
     c.source === 'broadcast'
@@ -168,6 +208,32 @@ export default function ButtonClicksPage() {
     });
   }, [recent, buttonFilter, query]);
 
+  // Daily log: one row per day, a column per top button (+ Other, Total).
+  const dailyTable = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const c of daily) totals.set(c.button, (totals.get(c.button) ?? 0) + c.clicks);
+    const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b);
+    const columns = ranked.slice(0, DAILY_COLUMNS);
+    const hasOther = ranked.length > DAILY_COLUMNS;
+    const days = new Map<string, { date: string; cells: Record<string, number>; other: number; total: number }>();
+    for (const c of daily) {
+      const row = days.get(c.date) ?? { date: c.date, cells: {}, other: 0, total: 0 };
+      if (columns.includes(c.button)) row.cells[c.button] = (row.cells[c.button] ?? 0) + c.clicks;
+      else row.other += c.clicks;
+      row.total += c.clicks;
+      days.set(c.date, row);
+    }
+    return { columns, hasOther, rows: [...days.values()].sort((a, b) => b.date.localeCompare(a.date)) };
+  }, [daily]);
+
+  function exportDailyCsv() {
+    // Long format: every day × button with taps and people — easy to filter in Excel.
+    downloadCsv(
+      [[t('date'), t('button'), t('taps'), t('people')], ...daily.map((c) => [c.date, c.button, c.clicks, c.people])],
+      `button-clicks-daily-${new Date().toISOString().slice(0, 10)}.csv`
+    );
+  }
+
   function exportCsv() {
     const rows = [
       [t('csvName'), t('csvPhone'), t('button'), t('template'), t('source'), t('time')],
@@ -180,12 +246,7 @@ export default function ButtonClicksPage() {
         new Date(c.clicked_at).toLocaleString(),
       ]),
     ];
-    const blob = new Blob([rows.map((r) => r.map(csvCell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `button-clicks-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    downloadCsv(rows, `button-clicks-${new Date().toISOString().slice(0, 10)}.csv`);
   }
 
   const totals = summary?.totals;
@@ -206,18 +267,44 @@ export default function ButtonClicksPage() {
             <button
               key={r}
               type="button"
-              onClick={() => setDays(r)}
+              onClick={() => {
+                setDays(r);
+                if (r === 'custom' && days !== 'custom' && customValid) void load('custom', customFrom, customTo);
+              }}
               className={cn(
                 'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
                 days === r ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
               )}
             >
               {loading && days === r && <Loader2 className="h-3 w-3 animate-spin" />}
-              {r === 'today' ? t('today') : t('lastDays', { days: r })}
+              {r === 'custom' && <CalendarDays className="h-3 w-3" />}
+              {r === 'today' ? t('today') : r === 'custom' ? t('customRange') : t('lastDays', { days: r })}
             </button>
           ))}
         </div>
       </div>
+
+      {days === 'custom' && (
+        <form
+          className="flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-card p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (customValid) load('custom', customFrom, customTo);
+          }}
+        >
+          <label className="space-y-1">
+            <span className="block text-xs text-muted-foreground">{t('fromDate')}</span>
+            <Input type="date" className="h-9 w-40" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} />
+          </label>
+          <label className="space-y-1">
+            <span className="block text-xs text-muted-foreground">{t('toDate')}</span>
+            <Input type="date" className="h-9 w-40" value={customTo} min={customFrom || undefined} max={localDate(0)} onChange={(e) => setCustomTo(e.target.value)} />
+          </label>
+          <Button type="submit" size="sm" className="h-9" disabled={!customValid || loading}>
+            {t('showRange')}
+          </Button>
+        </form>
+      )}
 
       {loading && !summary ? (
         <div className="flex h-64 items-center justify-center">
@@ -226,7 +313,7 @@ export default function ButtonClicksPage() {
       ) : error ? (
         <div className="flex h-64 flex-col items-center justify-center gap-2">
           <p className="text-sm text-red-400">{error}</p>
-          <Button variant="outline" onClick={() => load(days)}>
+          <Button variant="outline" onClick={() => load(days, customFrom, customTo)}>
             {t('retry')}
           </Button>
         </div>
@@ -359,6 +446,53 @@ export default function ButtonClicksPage() {
                   </ul>
                 </section>
               </div>
+
+              {/* Daily log */}
+              <section className="rounded-2xl border border-border bg-card p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-semibold text-foreground">{t('dailyLog')}</h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{t('dailyLogHint')}</p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={exportDailyCsv} disabled={!daily.length}>
+                    <Download className="h-3.5 w-3.5" />
+                    {t('exportCsv')}
+                  </Button>
+                </div>
+                {dailyTruncated && <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">{t('dailyTruncated')}</p>}
+                <div className="mt-4 overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full min-w-[520px] text-sm">
+                    <thead className="bg-muted/50 text-xs text-muted-foreground">
+                      <tr>
+                        <th className="sticky left-0 bg-muted/50 px-3 py-2 text-left font-medium">{t('date')}</th>
+                        {dailyTable.columns.map((c) => (
+                          <th key={c} className="px-3 py-2 text-right font-medium">
+                            {c}
+                          </th>
+                        ))}
+                        {dailyTable.hasOther && <th className="px-3 py-2 text-right font-medium">{t('otherButtons')}</th>}
+                        <th className="px-3 py-2 text-right font-semibold text-foreground">{t('total')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {dailyTable.rows.map((r) => (
+                        <tr key={r.date} className="hover:bg-muted/30">
+                          <td className="sticky left-0 bg-card px-3 py-2 whitespace-nowrap text-foreground">
+                            {new Date(`${r.date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
+                          </td>
+                          {dailyTable.columns.map((c) => (
+                            <td key={c} className={cn('px-3 py-2 text-right tabular-nums', r.cells[c] ? 'text-foreground' : 'text-muted-foreground/50')}>
+                              {r.cells[c] ?? 0}
+                            </td>
+                          ))}
+                          {dailyTable.hasOther && <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{r.other}</td>}
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums text-foreground">{r.total}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
 
               {/* Broadcast results */}
               {summary.by_broadcast.length > 0 && (

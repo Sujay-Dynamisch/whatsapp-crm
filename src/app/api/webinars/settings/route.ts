@@ -8,10 +8,8 @@ import { TIME_RE, requireWebinarAccess } from '@/lib/webinars/server';
 
 const RANGES: Record<string, [number, number]> = {
   weekday_cutoff_min: [0, 2880],
-  weekday_msg2_min: [0, 2880],
   weekday_msg3_min: [0, 1440],
   weekend_cutoff_min: [0, 2880],
-  weekend_msg2_min: [0, 2880],
   weekend_msg3_min: [0, 1440],
   checkin_hour: [0, 23],
 };

@@ -17,6 +17,7 @@ import {
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
+  Receipt,
   RotateCcw,
   StickyNote,
 } from 'lucide-react';
@@ -190,6 +191,21 @@ export function CallbackDetailsSheet({
                     {r.request.priority === 'high' && r.request.status !== 'done' && (
                       <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">Priority</span>
                     )}
+                    {r.tags.some((t) => t.name.toLowerCase() === 'payment_screenshot') &&
+                      (r.request.conversation_id ? (
+                        <Hint text="They sent a payment screenshot on WhatsApp. Open the chat to check it, then record the payment.">
+                          <Link
+                            href={`/inbox?c=${r.request.conversation_id}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                          >
+                            <Receipt className="h-3 w-3" aria-hidden /> Payment screenshot — open chat
+                          </Link>
+                        </Hint>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                          <Receipt className="h-3 w-3" aria-hidden /> Payment screenshot
+                        </span>
+                      ))}
                   </div>
                 </div>
               </div>

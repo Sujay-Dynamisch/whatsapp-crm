@@ -51,7 +51,9 @@
     "callers": "콜러",
     "webinars": "웨비나 일정",
     "openCallbacks": "대기 중인 콜백 요청 {count}건",
-    "journeys": "여정"
+    "journeys": "여정",
+    "funnel": "퍼널",
+    "messageCosts": "메시지 비용"
   },
   "Header": {
     "failedMessages": "실패한 메시지",
@@ -2760,7 +2762,19 @@
       "template_quick_reply": "템플릿 버튼",
       "interactive_button": "인터랙티브 버튼",
       "interactive_list": "목록 옵션"
-    }
+    },
+    "customRange": "직접 선택",
+    "fromDate": "시작",
+    "toDate": "종료",
+    "showRange": "보기",
+    "dailyLog": "일별",
+    "dailyLogHint": "날짜별로 각 버튼이 몇 번 눌렸는지 보여줍니다.",
+    "date": "날짜",
+    "taps": "탭",
+    "people": "사람",
+    "otherButtons": "기타",
+    "total": "합계",
+    "dailyTruncated": "탭이 매우 많은 기간입니다 — 최근 20,000건만 집계됩니다. 더 짧은 기간을 선택하세요."
   },
   "SmartSending": {
     "filter": {

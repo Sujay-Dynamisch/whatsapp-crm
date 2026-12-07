@@ -24,6 +24,7 @@ import {
   PhoneMissed,
   PhoneOff,
   PhoneOutgoing,
+  Receipt,
   RefreshCw,
   Repeat,
   RotateCcw,
@@ -77,6 +78,8 @@ interface CallbackRequest {
   asked_times?: number;
   /** Number has no WhatsApp — phone only (not-on-whatsapp.ts). */
   not_on_whatsapp?: boolean;
+  /** Sent a payment screenshot on WhatsApp (payments/screenshot.ts). */
+  payment_screenshot?: boolean;
 }
 
 interface Data {
@@ -496,6 +499,23 @@ export default function CallbacksPage() {
 
             {/* What needs attention — always words, never colour alone */}
             <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {r.payment_screenshot && (
+                <Hint text="This person sent a payment screenshot on WhatsApp. Tap to open the chat, check it, then record the payment.">
+                  {r.conversation_id ? (
+                    <Link
+                      href={`/inbox?c=${r.conversation_id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className={cn(chip, 'bg-emerald-600 text-white hover:bg-emerald-700')}
+                    >
+                      <Receipt className="h-3.5 w-3.5" aria-hidden /> Sent payment screenshot — check chat
+                    </Link>
+                  ) : (
+                    <span className={cn(chip, 'bg-emerald-600 text-white')}>
+                      <Receipt className="h-3.5 w-3.5" aria-hidden /> Sent payment screenshot
+                    </span>
+                  )}
+                </Hint>
+              )}
               {priority && (
                 <span className={cn(chip, 'bg-amber-500 text-white')}>
                   <Flame className="h-3.5 w-3.5" aria-hidden /> Customer asked for a call

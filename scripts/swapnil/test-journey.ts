@@ -1,7 +1,7 @@
 // Fast end-to-end test of the webinar journey in Swapnil Gautam's account.
 // Copies the live "Webinar Funnel — Swapnil Gautam" graph into
 // "[TEST] Webinar Funnel" (manual trigger, re-entry allowed) with the
-// timings squeezed: Msg 2 at +2 min, Msg 3 at +4 min, check-in at +6 min,
+// timings squeezed: reminder at +4 min, check-in at +6 min,
 // every reply wait 3 min, payment nudges at +3 / +6 min (Stage D at +9),
 // nurture every 2 min × 2 sends.
 //
@@ -27,8 +27,6 @@ return {
   time_text: weekend ? '3:00 PM IST' : '8:00 PM IST',
   phrase: weekend ? 'this afternoon at 3:00 PM' : 'coming up tonight at 8:00 PM',
   start_iso: ist(now + 5 * M),
-  msg2_due: 'yes',
-  msg2_iso: ist(now + 2 * M),
   msg3_iso: ist(now + 4 * M),
   checkin_iso: ist(now + 6 * M),
 };`;

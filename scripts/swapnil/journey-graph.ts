@@ -6,7 +6,8 @@
 // Timing rules (all IST):
 //   * Msg 1 goes out the moment the lead registers, any time of day.
 //   * Webinar 8 PM Mon–Sat / 3 PM Sunday; cutoff 2 PM / 10 AM.
-//     Msg 2 at 2 PM / 11 AM, Msg 3 at 7 PM / 2 PM, check-in 7 AM next day.
+//     One reminder ("starting in 1 hour") at 7 PM / 2 PM, check-in 7 AM
+//     next day. (The 2 PM / 11 AM reminder was removed in Dec 2026 to save cost.)
 //   * Replies to the lead's own message go out at once.
 //   * Payment nudges are free-form text, so they must land inside
 //     WhatsApp's 24-hour window: +6h / +18h after the link, moved out of
@@ -62,7 +63,7 @@ const NOW = Date.parse($input.now || '') || Date.now();`;
 //   Mon–Sat: before 2:00 PM → today's 8:00 PM webinar, else next day's.
 //   Sunday:  before 10:00 AM → today's 3:00 PM webinar, else next day's.
 //   ("weekend" timings = Sunday only; Saturday is 8 PM since Dec 2026.)
-//   Msg 2 at 2 PM (weekday) / 11 AM (weekend); Msg 3 at 7 PM / 2 PM;
+//   One reminder, 1 hour before (7 PM weekday / 2 PM Sunday);
 //   check-in at 7 AM the day after the webinar.
 // The "next day" uses its own weekday/weekend timings. Outputs carry
 // "+05:30" so waits resume at the right moment.
@@ -98,7 +99,6 @@ if (W && W.sessions && W.sessions.length) {
   const old = moved && nodes && nodes.schedule && nodes.schedule.start_iso ? Date.parse(String(nodes.schedule.start_iso).slice(0, 19) + 'Z') : 0;
   const book = (sess, st) => {
     const we = new Date(st).getUTCDay() === 0; // Sunday timings (Saturday = weekday)
-    const m2 = st - (we ? R.weekend_msg2_min : R.weekday_msg2_min) * 60e3;
     const h = new Date(st).getUTCHours();
     const tt = timeText(st);
     return {
@@ -107,8 +107,6 @@ if (W && W.sessions && W.sessions.length) {
       time_text: tt,
       phrase: (h >= 17 ? 'coming up tonight at ' : h >= 12 ? 'this afternoon at ' : 'this morning at ') + tt.replace(' IST', ''),
       start_iso: ist(st),
-      msg2_due: base < m2 ? 'yes' : 'no',
-      msg2_iso: ist(m2),
       msg3_iso: ist(st - (we ? R.weekend_msg3_min : R.weekday_msg3_min) * 60e3),
       checkin_iso: ist(Math.floor(st / DAY) * DAY + DAY + R.checkin_hour * H),
       link: sess.link || mainLink,
@@ -138,11 +136,10 @@ if (W && W.sessions && W.sessions.length) {
   return { added_ist: added, queued: 'yes', source: 'queue' };
 }
 let day = Math.floor(base / DAY) * DAY;
-let start = 0, msg2 = 0, msg3 = 0, weekend = false;
+let start = 0, msg3 = 0, weekend = false;
 for (let i = 0; i < 8; i++) {
   weekend = new Date(day).getUTCDay() === 0; // Sunday 3 PM; Mon–Sat 8 PM
   start = day + (weekend ? 15 : 20) * H;
-  msg2 = day + (weekend ? 11 : 14) * H;
   msg3 = day + (weekend ? 14 : 19) * H;
   if (i > 0 || base < day + (weekend ? 10 : 14) * H) break; // before today's cutoff, or the next day
   day += DAY;
@@ -153,8 +150,6 @@ return {
   time_text: weekend ? '3:00 PM IST' : '8:00 PM IST',
   phrase: weekend ? 'this afternoon at 3:00 PM' : 'coming up tonight at 8:00 PM',
   start_iso: ist(start),
-  msg2_due: base < msg2 ? 'yes' : 'no',
-  msg2_iso: ist(msg2),
   msg3_iso: ist(msg3),
   checkin_iso: ist(day + DAY + 7 * H),
   link: mainLink,
@@ -224,7 +219,7 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   // Missing value (a run from before this version) counts as "go ahead".
   const notNo = (left: string) => ({ kind: 'expression' as const, left, op: 'not_equals' as const, right: 'no' });
 
-  // ---------- Registration → Msg 1 → Msg 2 / Msg 3 → 7 AM check-in ----------
+  // ---------- Registration → Msg 1 → reminder (1h before) → 7 AM check-in ----------
   // Global overrides: STOP always ends the run (engine); paid / manually_closed
   // (kill switch) end it via exit tags.
   add('trigger', 'trigger', 'Contact added (API)', {
@@ -269,22 +264,21 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('is_moved', 'condition', 'Session changed?', isYes('{{ vars.moved }}'), { yes: 't6_changed', no: 'is_reinvite' });
   add('t6_changed', 'send_template', 'Session changed (new date)',
     tpl('sg_webinar_session_changed', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'clear_moved' });
-  add('clear_moved', 'set_variable', 'Clear "moved"', { assignments: [{ key: 'moved', value: 'no' }, { key: 'move_target', value: '' }] }, { next: 'msg2_due' });
+  add('clear_moved', 'set_variable', 'Clear "moved"', { assignments: [{ key: 'moved', value: 'no' }, { key: 'move_target', value: '' }] }, { next: 'wait_msg3' });
   add('is_reinvite', 'condition', 'Re-invite?', isYes('{{ vars.reschedule }}'), { yes: 't4_reinvite', no: 't1_confirm' });
   add('t1_confirm', 'send_template', 'Msg 1 Confirmation + webinar link',
     tpl('sg_registration_confirmed', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'tag_registered' });
-  add('tag_registered', 'add_tag', 'Tag: webinar_registered', { tag_id: tag.webinar_registered }, { next: 'msg2_due' });
+  add('tag_registered', 'add_tag', 'Tag: webinar_registered', { tag_id: tag.webinar_registered }, { next: 'wait_msg3' });
   // Only ever sent because the lead ASKED for the next session (button,
   // menu number or a typed request) — Utility "as requested". There is no
   // automatic re-invite: unrequested invites are promotional (Meta policy).
   add('t4_reinvite', 'send_template', 'Next webinar link (asked for, Utility)',
-    tpl('sg_webinar_session_rebooked', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'msg2_due' });
-  add('msg2_due', 'condition', 'Msg 2 still ahead?', isYes(S('msg2_due')), { yes: 'wait_msg2', no: 'wait_msg3' });
-  add('wait_msg2', 'wait', 'Wait until Msg 2 (2 PM / 11 AM)', { amount: 1, unit: 'hours', until: S('msg2_iso') }, { next: 't2_msg2' });
-  add('t2_msg2', 'send_template', 'Msg 2 Reminder',
-    tpl('sg_webinar_session_reminder', [NAME, S('phrase'), S('date_text'), S('time_text'), LINK], S('msg3_iso')), { next: 'wait_msg3' });
-  add('wait_msg3', 'wait', 'Wait until Msg 3 (7 PM / 2 PM)', { amount: 1, unit: 'hours', until: S('msg3_iso') }, { next: 't2_msg3' });
-  add('t2_msg3', 'send_template', 'Msg 3 Starting in 1 hour',
+    tpl('sg_webinar_session_rebooked', [NAME, S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'wait_msg3' });
+  // The only reminder: 1 hour before the session. (The 2 PM / 11 AM
+  // "Msg 2" reminder was removed in Dec 2026 to save cost; runs parked on
+  // it are moved here by seed-journey.ts.)
+  add('wait_msg3', 'wait', 'Wait until the reminder (7 PM / 2 PM)', { amount: 1, unit: 'hours', until: S('msg3_iso') }, { next: 't2_msg3' });
+  add('t2_msg3', 'send_template', 'Reminder: starting in 1 hour',
     tpl('sg_webinar_session_reminder', [NAME, 'starting in 1 hour', S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'wait_checkin' });
   add('wait_checkin', 'wait', 'Wait until 7 AM next day', { amount: 12, unit: 'hours', until: S('checkin_iso') }, { next: 't3_checkin' });
   // Utility check-in (cheaper, and not blocked by Meta's per-user marketing
@@ -511,7 +505,6 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
     code: `${CLOCK}
 const s = (nodes && nodes.schedule) || {};
 const t = (x) => Date.parse(x || '') || 0;
-if (s.msg2_due === 'yes' && NOW < t(s.msg2_iso)) return { route: 'msg2' };
 if (NOW < t(s.msg3_iso)) return { route: 'msg3' };
 if (NOW < t(s.checkin_iso)) return { route: 'checkin' };
 return { route: 'nurture' };`,
@@ -519,11 +512,10 @@ return { route: 'nurture' };`,
   add('cb_route', 'switch', 'Back to reminders or nurture', {
     value: '{{ nodes.cb_after.route }}',
     cases: [
-      { op: 'equals', value: 'msg2', label: 'Reminder 2 ahead' },
-      { op: 'equals', value: 'msg3', label: 'Reminder 3 ahead' },
+      { op: 'equals', value: 'msg3', label: 'Reminder ahead' },
       { op: 'equals', value: 'checkin', label: 'Check-in ahead' },
     ],
-  }, { case_0: 'wait_msg2', case_1: 'wait_msg3', case_2: 'wait_checkin', default: 'faq_back' });
+  }, { case_0: 'wait_msg3', case_1: 'wait_checkin', default: 'faq_back' });
 
   // Callback not answered (started from the Callbacks page): tell them we
   // tried. "Call me again" → back to the team; "Not now" → Stage C

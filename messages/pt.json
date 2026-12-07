@@ -51,7 +51,9 @@
     "callers": "Atendentes",
     "webinars": "Agenda de webinars",
     "openCallbacks": "{count} pedidos de ligação aguardando",
-    "journeys": "Jornadas"
+    "journeys": "Jornadas",
+    "funnel": "Funil",
+    "messageCosts": "Custo das mensagens"
   },
   "Header": {
     "failedMessages": "Mensagens com falha",
@@ -2760,7 +2762,19 @@
       "template_quick_reply": "Botão de modelo",
       "interactive_button": "Botão interativo",
       "interactive_list": "Opção de lista"
-    }
+    },
+    "customRange": "Personalizado",
+    "fromDate": "De",
+    "toDate": "Até",
+    "showRange": "Mostrar",
+    "dailyLog": "Dia a dia",
+    "dailyLogHint": "Quantos toques cada botão recebeu em cada dia.",
+    "date": "Data",
+    "taps": "Toques",
+    "people": "Pessoas",
+    "otherButtons": "Outros",
+    "total": "Total",
+    "dailyTruncated": "Período muito movimentado — só os últimos 20.000 toques são contados. Escolha um período menor."
   },
   "SmartSending": {
     "filter": {
