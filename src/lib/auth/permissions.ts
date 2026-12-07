@@ -149,6 +149,7 @@ const PATH_RULES: { prefix: string; area: Area; exact?: boolean }[] = [
   { prefix: '/payments', area: 'payments' },
   { prefix: '/conversions', area: 'payments' },
   { prefix: '/callers', area: 'callers' },
+  { prefix: '/caller-report', area: 'callers' },
   { prefix: '/webinars', area: 'webinars' },
   { prefix: '/button-clicks', area: 'button_clicks' },
   { prefix: '/failed-messages', area: 'failed_messages' },

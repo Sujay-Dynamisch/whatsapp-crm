@@ -53,7 +53,8 @@
     "openCallbacks": "대기 중인 콜백 요청 {count}건",
     "journeys": "여정",
     "funnel": "퍼널",
-    "messageCosts": "메시지 비용"
+    "messageCosts": "메시지 비용",
+    "callerReport": "콜러 리포트"
   },
   "Header": {
     "failedMessages": "실패한 메시지",

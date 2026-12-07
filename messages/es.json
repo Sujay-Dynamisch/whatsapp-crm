@@ -53,7 +53,8 @@
     "openCallbacks": "{count} solicitudes de llamada pendientes",
     "journeys": "Recorridos",
     "funnel": "Embudo",
-    "messageCosts": "Costo de mensajes"
+    "messageCosts": "Costo de mensajes",
+    "callerReport": "Informe de llamadores"
   },
   "Header": {
     "failedMessages": "Mensajes fallidos",
