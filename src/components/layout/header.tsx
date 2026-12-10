@@ -116,7 +116,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
             <CalendarPlus className="size-3.5" />
             {gap.queued > 0
               ? `${gap.queued} waiting — add the next session`
-              : `Add the session for ${gap.nextDayLabel}`}
+              : "Add the next webinar session"}
           </Link>
         )}
       </div>

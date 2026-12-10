@@ -21,6 +21,7 @@ function fakeDb(tables: Record<string, Row[]>) {
         in: (c: string, vs: unknown[]) => (preds.push((r) => vs.includes(r[c])), b),
         gte: (c: string, v: string) => (preds.push((r) => String(r[c]) >= v), b),
         lt: (c: string, v: string) => (preds.push((r) => String(r[c]) < v), b),
+        lte: (c: string, v: string) => (preds.push((r) => String(r[c]) <= v), b),
         ilike: (c: string, v: string) => (preds.push((r) => String(r[c]).toLowerCase().includes(v.replace(/%/g, '').toLowerCase())), b),
         limit: () => b,
         insert: (r: Row[]) => ((insert = r), b),
@@ -63,7 +64,7 @@ describe('webinar gap', () => {
     expect((await runWebinarGapAlerts(db, at('2026-11-27 12:30'))).alerted).toBe(0); // not a slot, nobody queued
     expect((await runWebinarGapAlerts(db, at('2026-11-27 13:01'))).alerted).toBe(1);
     expect(t.notifications.map((n) => n.user_id)).toEqual(['owner']);
-    expect(t.notifications[0].title).toMatch(/^Add the webinar session for /);
+    expect(t.notifications[0].title).toMatch(/webinar session/);
     expect((await runWebinarGapAlerts(db, at('2026-11-27 13:05'))).alerted).toBe(0); // same slot
   });
 
@@ -71,5 +72,15 @@ describe('webinar gap', () => {
     const t = base();
     t.webinar_sessions.push({ account_id: 'a', status: 'scheduled', starts_at: at('2026-11-28 20:00').toISOString(), id: 's2' });
     expect((await runWebinarGapAlerts(fakeDb(t), at('2026-11-27 14:02'))).alerted).toBe(0);
+  });
+
+  it('no gap when tomorrow is off but a later day is scheduled (cancelled Fri–Sun, Mon on)', async () => {
+    const t = base();
+    t.webinar_sessions.push(
+      { account_id: 'a', status: 'cancelled', starts_at: at('2026-11-28 20:00').toISOString(), id: 's2' },
+      { account_id: 'a', status: 'scheduled', starts_at: at('2026-11-30 20:00').toISOString(), id: 's3' }
+    );
+    expect((await webinarGap(fakeDb(t), 'a', at('2026-11-27 14:02'))).nextDayMissing).toBe(false);
+    expect((await runWebinarGapAlerts(fakeDb(t), at('2026-11-27 13:01'))).alerted).toBe(0);
   });
 });
