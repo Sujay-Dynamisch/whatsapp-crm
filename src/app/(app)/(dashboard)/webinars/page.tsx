@@ -396,7 +396,7 @@ export default function WebinarsPage() {
             {data.gap.queued > 0
               ? `${data.gap.queued} lead${data.gap.queued === 1 ? ' is' : 's are'} waiting for the next session — they get their registration message as soon as you add one. `
               : ''}
-            {data.gap.nextDayMissing ? `No session is scheduled for ${data.gap.nextDayLabel} — add it below.` : ''}
+            {data.gap.nextDayMissing ? `No upcoming session is scheduled (from ${data.gap.nextDayLabel} on) — add one below.` : ''}
           </span>
         </div>
       )}
