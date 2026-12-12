@@ -251,6 +251,14 @@ html[data-theme="rose"] {
   html {
     @apply font-sans;
   }
+  /* Laptops / desktops: everything at 80% (like browser zoom 80%) so whole
+   * dashboards fit without scrolling. Sizes and spacing are rem-based, so
+   * they all scale from this; phones and tablets keep 100%. */
+  @media (min-width: 1024px) {
+    html {
+      font-size: 80%;
+    }
+  }
 }
 
 /* ------------------------------------------------------------------

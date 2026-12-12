@@ -60,6 +60,27 @@ export interface CallerRow {
 export const emptyCounts = (): Counts => ({ calls: 0, reached: 0, noAnswer: 0, completed: 0, notes: 0, links: 0, paid: 0, received: 0, people: 0 });
 const emptyOpen = (): OpenNow => ({ open: 0, notCalled: 0, priority: 0, waiting2h: 0, callDue: 0 });
 
+// One rule per column — shared by the counts and the per-column lead CSVs
+// (/api/callers/performance/leads), so a download always matches its number.
+export const EVENT_METRICS = {
+  calls: (e: Pick<PerfEvent, 'kind' | 'value'>) => e.kind === 'status' && (e.value === 'called' || e.value === 'no_answer'),
+  reached: (e: Pick<PerfEvent, 'kind' | 'value'>) => e.kind === 'status' && e.value === 'called',
+  noAnswer: (e: Pick<PerfEvent, 'kind' | 'value'>) => e.kind === 'status' && e.value === 'no_answer',
+  completed: (e: Pick<PerfEvent, 'kind' | 'value'>) => e.kind === 'status' && e.value === 'done',
+  notes: (e: Pick<PerfEvent, 'kind' | 'value'>) => e.kind === 'note',
+  links: (e: Pick<PerfEvent, 'kind' | 'value'>) => e.kind === 'payment_link',
+} as const;
+export type EventMetric = keyof typeof EVENT_METRICS;
+
+export const OPEN_METRICS = {
+  open: () => true,
+  notCalled: (q: PerfRequest) => q.status === 'new',
+  priority: (q: PerfRequest) => q.priority === 'high',
+  waiting2h: (q: PerfRequest, now: number) => q.status === 'new' && now - Date.parse(q.requested_at) > 2 * 3600e3,
+  callDue: (q: PerfRequest, now: number) => !!q.scheduled_for && Date.parse(q.scheduled_for) <= now,
+} as const;
+export type OpenMetric = keyof typeof OPEN_METRICS;
+
 /** Local YYYY-MM-DD for a viewer `offsetMin` minutes from UTC (Date#getTimezoneOffset). */
 export function localDay(iso: string, offsetMin: number): string {
   return new Date(Date.parse(iso) - offsetMin * 60_000).toISOString().slice(0, 10);
@@ -119,18 +140,18 @@ export function computePerformance(input: {
   // Who each callback belongs to (for people counts per caller).
   for (const e of input.events) {
     if (!e.actor_id) continue;
-    if (e.kind === 'status' && (e.value === 'called' || e.value === 'no_answer')) {
+    if (EVENT_METRICS.calls(e)) {
       bump(e.actor_id, e.created_at, 'calls');
-      bump(e.actor_id, e.created_at, e.value === 'called' ? 'reached' : 'noAnswer');
+      bump(e.actor_id, e.created_at, EVENT_METRICS.reached(e) ? 'reached' : 'noAnswer');
       const r = row(e.actor_id);
       r._people.add(e.callback_id);
       const date = localDay(e.created_at, input.tz);
       const set = r._dayPeople.get(date) ?? new Set<string>();
       set.add(e.callback_id);
       r._dayPeople.set(date, set);
-    } else if (e.kind === 'status' && e.value === 'done') bump(e.actor_id, e.created_at, 'completed');
-    else if (e.kind === 'note') bump(e.actor_id, e.created_at, 'notes');
-    else if (e.kind === 'payment_link') bump(e.actor_id, e.created_at, 'links');
+    } else if (EVENT_METRICS.completed(e)) bump(e.actor_id, e.created_at, 'completed');
+    else if (EVENT_METRICS.notes(e)) bump(e.actor_id, e.created_at, 'notes');
+    else if (EVENT_METRICS.links(e)) bump(e.actor_id, e.created_at, 'links');
   }
 
   const waits = new Map<string, number[]>();
@@ -148,13 +169,7 @@ export function computePerformance(input: {
   const teamOpen = emptyOpen();
   for (const q of input.open) {
     const targets = q.assigned_caller_id ? [row(q.assigned_caller_id).open, teamOpen] : [teamOpen];
-    for (const o of targets) {
-      o.open++;
-      if (q.status === 'new') o.notCalled++;
-      if (q.priority === 'high') o.priority++;
-      if (q.status === 'new' && input.now - Date.parse(q.requested_at) > 2 * 3600e3) o.waiting2h++;
-      if (q.scheduled_for && Date.parse(q.scheduled_for) <= input.now) o.callDue++;
-    }
+    for (const o of targets) for (const k of Object.keys(OPEN_METRICS) as OpenMetric[]) if (OPEN_METRICS[k](q, input.now)) o[k]++;
   }
 
   const team = emptyCounts();
