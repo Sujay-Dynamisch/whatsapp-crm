@@ -28,6 +28,7 @@ import { Hint } from '@/components/ui/hint';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { DateRangePicker, downloadCsv, presetRange, rangeText, type DateRange } from '@/components/insights/date-range-picker';
 import type { CallerRow, Counts, OpenNow } from '@/lib/callers/performance';
+import type { LeadRow } from '@/lib/callers/performance-leads';
 import { cn } from '@/lib/utils';
 
 type Row = CallerRow & { name: string; isCaller: boolean; active: boolean; takesLeads: boolean; online: boolean; lastSeen: string | null };
@@ -60,6 +61,12 @@ const COLS: { key: SortKey | 'notes' | 'links' | 'received'; label: string; hint
   { key: 'paid', label: 'Paid', hint: 'Their leads who paid in these dates.' },
   { key: 'received', label: 'New requests', hint: 'New callback requests given to them in these dates.' },
 ];
+
+type LeadMetric = (typeof COLS)[number]['key'] | 'open' | 'notCalled' | 'priority' | 'waiting2h' | 'callDue';
+const ACTIVITY = new Set<LeadMetric>(['calls', 'reached', 'noAnswer', 'completed', 'notes', 'links']);
+const RIGHT_NOW = new Set<LeadMetric>(['open', 'notCalled', 'priority', 'waiting2h', 'callDue']);
+const STATUS_TEXT: Record<string, string> = { new: 'Not called yet', called: 'Called', no_answer: 'No answer', done: 'Done', paid: 'Paid' };
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 const num = (n: number) => n.toLocaleString('en-IN');
 const mins = (m: number | null) => (m === null ? '—' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 6) / 10} h` : `${Math.round(m / 144) / 10} days`);
@@ -176,6 +183,74 @@ export default function CallerReportPage() {
     );
   }
 
+  // CSV of the leads behind one number (one caller) or a whole column (every caller).
+  const [busyCsv, setBusyCsv] = useState<string | null>(null);
+  async function exportLeads(metric: LeadMetric, label: string, caller?: Row) {
+    const id = `${metric}:${caller?.callerId ?? 'all'}`;
+    if (busyCsv) return;
+    setBusyCsv(id);
+    try {
+      const q = new URLSearchParams({ metric, from: range.from.toISOString(), to: range.to.toISOString(), ...(caller ? { caller: caller.callerId } : {}) });
+      const res = await fetch(`/api/callers/performance/leads?${q}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || `Could not download (${res.status})`);
+      const names = new Map((data?.callers ?? []).map((r) => [r.callerId, r.name]));
+      const activity = ACTIVITY.has(metric);
+      const detail = metric === 'notes' ? 'Note' : metric === 'links' ? 'Payment link' : metric === 'paid' ? 'Amount' : null;
+      const atLabel = activity ? 'Last time (in these dates)' : metric === 'paid' ? 'Paid on' : 'Requested at';
+      downloadCsv(
+        [
+          ['Caller', 'Lead name', 'Phone', ...(activity ? ['Times (in these dates)'] : []), atLabel, 'Status now', 'Priority', ...(activity ? ['Requested at'] : []), 'Call time', ...(detail ? [detail] : [])],
+          ...(json.rows as LeadRow[]).map((r) => [
+            names.get(r.callerId) ?? 'Former member',
+            r.name ?? '',
+            r.phone ?? '',
+            ...(activity ? [r.times] : []),
+            when(r.at),
+            r.status ? (STATUS_TEXT[r.status] ?? r.status) : '',
+            r.priority === 'high' ? 'Priority' : r.priority ? 'Normal' : '',
+            ...(activity ? [when(r.requestedAt)] : []),
+            when(r.scheduledFor),
+            ...(detail ? [r.detail ?? ''] : []),
+          ]),
+        ],
+        `${(caller ? caller.name : 'all-callers').replace(/\W+/g, '-')}-${label.replace(/\W+/g, '-').toLowerCase()}-${RIGHT_NOW.has(metric) ? 'now' : range.from.toISOString().slice(0, 10)}.csv`
+      );
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'Could not download');
+    } finally {
+      setBusyCsv(null);
+    }
+  }
+  const ColCsv = ({ metric, label }: { metric: LeadMetric; label: string }) => (
+    <button
+      type="button"
+      title={`Download ${label} leads for all callers (CSV)`}
+      aria-label={`Download ${label} leads for all callers`}
+      onClick={() => void exportLeads(metric, label)}
+      disabled={!!busyCsv}
+      className="ml-1 inline-flex align-middle text-muted-foreground/70 hover:text-foreground disabled:opacity-40"
+    >
+      {busyCsv === `${metric}:all` ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+    </button>
+  );
+  /** A number that downloads its leads; the click doesn't open the caller panel. */
+  const CsvNum = ({ metric, label, r, children, className }: { metric: LeadMetric; label: string; r: Row; children: React.ReactNode; className?: string }) => (
+    <button
+      type="button"
+      title={`Download ${r.name}'s ${label} leads (CSV)`}
+      onClick={(e) => {
+        e.stopPropagation();
+        void exportLeads(metric, label, r);
+      }}
+      disabled={!!busyCsv}
+      className={cn('group/csv inline-flex items-center gap-1 rounded hover:underline disabled:opacity-60', className)}
+    >
+      {busyCsv === `${metric}:${r.callerId}` ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3 opacity-0 group-hover/csv:opacity-60" />}
+      {children}
+    </button>
+  );
+
   const SortBtn = ({ k, children }: { k: SortKey; children: React.ReactNode }) => (
     <button type="button" onClick={() => setSort(k)} className={cn('inline-flex items-center gap-1', sort === k ? 'text-foreground' : 'hover:text-foreground')}>
       {children}
@@ -248,7 +323,10 @@ export default function CallerReportPage() {
           {/* Per caller */}
           <section className="rounded-2xl border border-border bg-card p-5">
             <h2 className="font-semibold text-foreground">Callers</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Tap a caller to see their day-by-day and the people still waiting for them. Tap a column name to sort.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Tap a caller to see their day-by-day and the people still waiting for them. Tap a column name to sort. Tap a number to download those leads (CSV); the{' '}
+              <Download className="inline h-3 w-3" /> next to a column name downloads it for all callers.
+            </p>
             <div className="mt-4 overflow-x-auto rounded-xl border border-border">
               <table className="w-full min-w-[900px] text-sm">
                 <thead className="bg-muted/50 text-xs text-muted-foreground">
@@ -261,6 +339,7 @@ export default function CallerReportPage() {
                             {c.key === 'notes' || c.key === 'links' || c.key === 'received' ? c.label : <SortBtn k={c.key}>{c.label}</SortBtn>}
                           </span>
                         </Hint>
+                        <ColCsv metric={c.key} label={c.label} />
                       </th>
                     ))}
                     <th className="px-3 py-2 text-right font-medium">
@@ -269,9 +348,24 @@ export default function CallerReportPage() {
                           <SortBtn k="open">Open now</SortBtn>
                         </span>
                       </Hint>
+                      <ColCsv metric="open" label="Open now" />
                     </th>
                     <th className="px-3 py-2 text-left font-medium">
                       <SortBtn k="priority">Needs attention</SortBtn>
+                      <span className="ml-2 inline-flex items-center gap-1.5 font-normal">
+                        <span title="Priority leads, all callers">
+                          <Flame className="inline h-3 w-3 text-amber-500" />
+                          <ColCsv metric="priority" label="Priority" />
+                        </span>
+                        <span title="Waiting 2h+, all callers">
+                          <AlarmClock className="inline h-3 w-3 text-rose-500" />
+                          <ColCsv metric="waiting2h" label="Waiting 2h+" />
+                        </span>
+                        <span title="Call time passed, all callers">
+                          <span className="text-sky-600">⏱</span>
+                          <ColCsv metric="callDue" label="Call time passed" />
+                        </span>
+                      </span>
                     </th>
                   </tr>
                 </thead>
@@ -307,25 +401,41 @@ export default function CallerReportPage() {
                               v === 0 ? 'text-muted-foreground/50' : c.key === 'calls' ? 'font-semibold text-foreground' : c.key === 'paid' || c.key === 'completed' ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground'
                             )}
                           >
-                            {num(v)}
+                            {v > 0 ? (
+                              <CsvNum metric={c.key} label={c.label} r={r}>
+                                {num(v)}
+                              </CsvNum>
+                            ) : (
+                              num(v)
+                            )}
                           </td>
                         );
                       })}
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-foreground">{num(r.open.open)}</td>
+                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-foreground">
+                        {r.open.open > 0 ? (
+                          <CsvNum metric="open" label="Open now" r={r}>
+                            {num(r.open.open)}
+                          </CsvNum>
+                        ) : (
+                          num(r.open.open)
+                        )}
+                      </td>
                       <td className="px-3 py-2.5">
                         <div className="flex flex-wrap gap-1">
                           {r.open.priority > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                            <CsvNum metric="priority" label="Priority" r={r} className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
                               <Flame className="h-3 w-3" /> {r.open.priority} priority
-                            </span>
+                            </CsvNum>
                           )}
                           {r.open.waiting2h > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                            <CsvNum metric="waiting2h" label="Waiting 2h+" r={r} className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
                               <AlarmClock className="h-3 w-3" /> {r.open.waiting2h} waiting 2h+
-                            </span>
+                            </CsvNum>
                           )}
                           {r.open.callDue > 0 && (
-                            <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">{r.open.callDue} call time passed</span>
+                            <CsvNum metric="callDue" label="Call time passed" r={r} className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                              {r.open.callDue} call time passed
+                            </CsvNum>
                           )}
                           {r.open.priority + r.open.waiting2h + r.open.callDue === 0 && <span className="text-[11px] text-muted-foreground">All good</span>}
                         </div>
