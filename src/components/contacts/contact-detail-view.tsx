@@ -47,6 +47,7 @@ import { useTranslations } from 'next-intl';
 import { planCustomValueWrites } from '@/lib/contacts/custom-value-writes';
 import { contactHandle } from '@/lib/whatsapp/wa-identity';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
+import { AssignedCaller } from '@/components/contacts/assigned-caller';
 import { tagContactAsUnsubscribed, removeUnsubscribeTag } from '@/lib/contacts/unsubscribe';
 import { EngagementBadge } from '@/components/contacts/engagement-badge';
 
@@ -490,6 +491,12 @@ export function ContactDetailView({
                       </span>
                     )}
                   </div>
+                  <AssignedCaller
+                    contactId={contact.id}
+                    callerId={contact.assigned_caller_id}
+                    onChanged={(id) => setContact((c) => (c ? { ...c, assigned_caller_id: id } : c))}
+                    className="mt-2 max-w-xs"
+                  />
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
