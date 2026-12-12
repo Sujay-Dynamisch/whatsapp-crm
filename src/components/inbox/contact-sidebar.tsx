@@ -27,6 +27,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
 import { useTranslations } from "next-intl";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
+import { AssignedCaller } from "@/components/contacts/assigned-caller";
 
 interface ContactSidebarProps {
   contact: Contact | null;
@@ -266,6 +267,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                 <span className="truncate">{contact.email}</span>
               </div>
             )}
+            <AssignedCaller contactId={contact.id} callerId={contact.assigned_caller_id} className="px-3 py-1" />
           </div>
 
           {/* Divider */}
