@@ -209,36 +209,35 @@ export async function journeyTick(req: Req, res: Res): Promise<void> {
   try {
     const s = guard(req, res);
     if (!s) return;
+    // Per-step time (ms) in the summary log, to see where a tick spends it.
+    const ms: Record<string, number> = {};
+    const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+      const t0 = Date.now();
+      try {
+        return await fn();
+      } finally {
+        ms[name] = Date.now() - t0;
+      }
+    };
+    const errOf = (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) });
     // Import new external registrations first so their journeys start
     // this tick. A source outage must not block journey processing.
-    const leadSync = await runLeadSync(s.db).catch((err) => ({
-      error: err instanceof Error ? err.message : String(err),
-    }));
+    const leadSync = await timed('leadSync', () => runLeadSync(s.db)).catch(errOf);
     // Webinar Schedule: move leads off cancelled / re-timed sessions before
     // the due reminders run, so nobody gets a reminder for a dead session.
-    const webinarMoves = await runWebinarMoves(s.db, liveJourneyDeps).catch((err) => ({
-      error: err instanceof Error ? err.message : String(err),
-    }));
+    const webinarMoves = await timed('webinarMoves', () => runWebinarMoves(s.db, liveJourneyDeps)).catch(errOf);
     // Webinar Schedule: remind admins (1 PM / 2 PM IST, and while leads are
     // queued) to add the next session when it is missing.
-    const webinarGapAlerts = await runWebinarGapAlerts(s.db).catch((err) => ({
-      error: err instanceof Error ? err.message : String(err),
-    }));
-    const report = await runJourneyTick(s.db, liveJourneyDeps);
+    const webinarGapAlerts = await timed('webinarGapAlerts', () => runWebinarGapAlerts(s.db)).catch(errOf);
+    const report = await timed('journeys', () => runJourneyTick(s.db, liveJourneyDeps));
     // Callback reminders (4h) and the 48h "No answer" → nurture rule.
-    const callbacks = await runCallbackFollowUps(s.db, liveJourneyDeps).catch((err) => ({
-      error: err instanceof Error ? err.message : String(err),
-    }));
+    const callbacks = await timed('callbacks', () => runCallbackFollowUps(s.db, liveJourneyDeps)).catch(errOf);
     // Failed messages page: resends scheduled for now; daily health summary.
-    const resends = await runScheduledResends(s.db, liveJourneyDeps).catch((err) => ({
-      error: err instanceof Error ? err.message : String(err),
-    }));
-    const health = await runDailySummaries(s.db).catch((err) => ({
-      error: err instanceof Error ? err.message : String(err),
-    }));
+    const resends = await timed('resends', () => runScheduledResends(s.db, liveJourneyDeps)).catch(errOf);
+    const health = await timed('health', () => runDailySummaries(s.db)).catch(errOf);
     // Last: proves this tick ran end to end (the app warns after 10 min without).
-    await recordHeartbeat(s.db, TICK_HEARTBEAT, { claimed: report.claimed, errors: report.errors.length, engine: ENGINE_VERSION });
-    console.log(JSON.stringify({ fn: 'journeyTick', ...report, webinarMoves, webinarGapAlerts, leadSync, callbacks, resends, health }));
+    await timed('heartbeat', () => recordHeartbeat(s.db, TICK_HEARTBEAT, { claimed: report.claimed, errors: report.errors.length, engine: ENGINE_VERSION }));
+    console.log(JSON.stringify({ fn: 'journeyTick', ms, ...report, webinarMoves, webinarGapAlerts, leadSync, callbacks, resends, health }));
     res.status(200).json(report);
   } catch (err) {
     console.error('[journeyTick]', err);
