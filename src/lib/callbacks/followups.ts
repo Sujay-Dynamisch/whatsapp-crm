@@ -230,6 +230,53 @@ async function autoReturnOn(db: SupabaseClient, accountId: string, contactId: st
   return !found || cfgOf(found.journey).callback_auto_return !== false;
 }
 
+/**
+ * autoReturnOn for many "No answer" requests at once (the minute tick):
+ * each account's journeys are loaded once and the contacts' latest runs in
+ * one light query, instead of a full journey load (~50 KB) + run history
+ * per lead every minute. Same answer as autoReturnOn. Key: account|contact.
+ */
+export async function autoReturnMap(
+  db: SupabaseClient,
+  rows: { account_id: string; contact_id: string }[]
+): Promise<Map<string, boolean>> {
+  const out = new Map<string, boolean>();
+  const byAccount = new Map<string, string[]>();
+  for (const r of rows) byAccount.set(r.account_id, [...new Set([...(byAccount.get(r.account_id) ?? []), r.contact_id])]);
+  for (const [accountId, contactIds] of byAccount) {
+    const { data: journeys, error } = await db.from('journeys').select('id, graph').eq('account_id', accountId).eq('status', 'active');
+    if (error) throw error;
+    const usable = ((journeys ?? []) as Pick<JourneyRow, 'id' | 'graph'>[]).filter((j) => {
+      const c = cfgOf(j);
+      return Boolean(c.callback_return_node || c.callback_missed_node);
+    });
+    const auto = new Map(usable.map((j) => [j.id, cfgOf(j).callback_auto_return !== false]));
+    // No such journey, or all return automatically: on whatever the lead's run.
+    if (![...auto.values()].includes(false)) {
+      for (const c of contactIds) out.set(`${accountId}|${c}`, true);
+      continue;
+    }
+    const latest = new Map<string, { journey_id: string; entered_at: string }>();
+    for (let i = 0; i < contactIds.length; i += 200) {
+      const { data: runs, error: runErr } = await db
+        .from('journey_enrollments')
+        .select('contact_id, journey_id, entered_at')
+        .in('contact_id', contactIds.slice(i, i + 200))
+        .in('journey_id', [...auto.keys()]);
+      if (runErr) throw runErr;
+      for (const r of (runs ?? []) as { contact_id: string; journey_id: string; entered_at: string }[]) {
+        const cur = latest.get(r.contact_id);
+        if (!cur || Date.parse(r.entered_at) > Date.parse(cur.entered_at)) latest.set(r.contact_id, r);
+      }
+    }
+    for (const c of contactIds) {
+      const run = latest.get(c);
+      out.set(`${accountId}|${c}`, !run || auto.get(run.journey_id) !== false);
+    }
+  }
+  return out;
+}
+
 /** Limit of "No answer" marks for this contact's journey. */
 async function noAnswerLimit(db: SupabaseClient, accountId: string, contactId: string): Promise<number> {
   const found = await journeyFor(db, accountId, contactId);
@@ -390,11 +437,14 @@ export async function runCallbackFollowUps(db: SupabaseClient, deps: JourneyDeps
     .eq('status', 'no_answer')
     .lte('handled_at', new Date(now.getTime() - STALE_NO_ANSWER_MS).toISOString())
     .limit(50);
+  // Looked up once for all of them (falls back to one by one on an error).
+  const autoMap = await autoReturnMap(db, (stale ?? []) as CallbackRow[]).catch(() => null);
   for (const req of (stale ?? []) as CallbackRow[]) {
     try {
       if (!(await on(req.account_id))) continue;
       // Automatic return switched off for this journey — the request stays waiting.
-      if (!(await autoReturnOn(db, req.account_id, req.contact_id))) continue;
+      const auto = autoMap ? autoMap.get(`${req.account_id}|${req.contact_id}`) !== false : await autoReturnOn(db, req.account_id, req.contact_id);
+      if (!auto) continue;
       // Claim: push handled_at forward so a parallel / failed attempt waits another 48h.
       const { data: claimed } = await db
         .from('callback_requests')
