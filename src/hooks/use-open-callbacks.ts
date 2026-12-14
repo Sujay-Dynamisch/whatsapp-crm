@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { batchedRefresh } from "@/lib/realtime/batched";
 
 /**
  * Open (not Done) callback requests for the sidebar badge (migration 058).
@@ -30,16 +31,17 @@ export function useOpenCallbacks(enabled = true, opts: { priorityOnly?: boolean 
       if (!cancelled && !error) setCount(open ?? 0);
     };
     void refresh();
+    // One recount per 5s at most (bulk updates / the minute reminder job).
+    const batch = batchedRefresh(() => void refresh());
 
     const channel = supabase
       .channel(priorityOnly ? "callback-requests-priority" : "callback-requests-open")
-      .on("postgres_changes", { event: "*", schema: "public", table: "callback_requests" }, () => {
-        void refresh();
-      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "callback_requests" }, batch.trigger)
       .subscribe();
 
     return () => {
       cancelled = true;
+      batch.dispose();
       supabase.removeChannel(channel);
     };
   }, [enabled, priorityOnly]);
