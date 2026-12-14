@@ -30,7 +30,7 @@ export const DEFAULT_WEBINAR_RULES: WebinarRules = {
   weekday_cutoff_min: 360,
   weekday_msg2_min: 360,
   weekday_msg3_min: 60,
-  weekend_cutoff_min: 300,
+  weekend_cutoff_min: 180,
   weekend_msg2_min: 240,
   weekend_msg3_min: 60,
   checkin_hour: 7,
