@@ -5,9 +5,9 @@
 // admins can see, per contact, what was sent and what happened to it.
 // Failed templates get a second chance two ways:
 //   * retry   — the journey tick re-sends the same template after a
-//               delay, for Meta errors that are worth retrying (131049
-//               "healthy ecosystem engagement", rate limits, outages),
-//               but never after the message's retry_until.
+//               delay, for Meta errors that are worth retrying (rate
+//               limits, outages — never 131049, see below), but never
+//               after the message's retry_until.
 //   * fallback — when the customer next messages us (24-hour window
 //               open), the same content goes out as plain text.
 // Everything here is best effort: tracking must never break a send.

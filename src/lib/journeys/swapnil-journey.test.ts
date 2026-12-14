@@ -363,7 +363,7 @@ describe('graph', () => {
 // ============================================================
 // Registration → Msg 1–3 → check-in, per cutoff rule
 // ============================================================
-describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 10 AM)', () => {
+describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 12 PM)', () => {
   const firstFour = async (when: string, until: string) => {
     await register(when);
     await runUntil(until);
@@ -427,15 +427,15 @@ describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 10 AM)', () => 
     expect(sent[1].params?.[1]).toBe('starting in 1 hour');
   });
 
-  it('Sunday before 10 AM → same-day 3 PM webinar', async () => {
-    expect(await firstFour('2026-11-08 09:00', '2026-11-09 08:00')).toEqual([
-      'Sun 08 09:00 sg_registration_confirmed',
+  it('Sunday before 12 PM → same-day 3 PM webinar', async () => {
+    expect(await firstFour('2026-11-08 11:00', '2026-11-09 08:00')).toEqual([
+      'Sun 08 11:00 sg_registration_confirmed',
       'Sun 08 14:00 sg_webinar_session_reminder',
       'Mon 09 07:00 sg_webinar_followup',
     ]);
   });
 
-  it('Sunday after 10 AM → Monday’s 8 PM webinar with weekday timings', async () => {
+  it('Sunday from 12 PM → Monday’s 8 PM webinar with weekday timings', async () => {
     expect(await firstFour('2026-11-08 12:00', '2026-11-10 08:00')).toEqual([
       'Sun 08 12:00 sg_registration_confirmed',
       'Mon 09 19:00 sg_webinar_session_reminder',
@@ -1167,6 +1167,18 @@ describe('callback follow-ups', () => {
     expect(run()).toMatchObject({ status: 'waiting', current_node_id: expect.stringMatching(/^[cd]_wait$/) }); // still nurtured
   });
 
+  it('“Back to nurture” before the webinar → still gets the 1-hour reminder and the check-in (booking kept)', async () => {
+    await register('2026-11-02 10:00'); // Mon 8 PM webinar
+    await runUntil('2026-11-02 11:00');
+    expect(await startFollowUp(db(), { accountId: 'acct', contactId: 'c1', kind: 'return' }, deps)).toMatchObject({ started: true });
+    expect(run()).toMatchObject({ status: 'waiting', current_node_id: 'wait_msg3' });
+    await runUntil('2026-11-03 08:00');
+    expect(log().filter((l) => /reminder|followup/.test(l))).toEqual([
+      'Mon 02 19:00 sg_webinar_session_reminder',
+      'Tue 03 07:00 sg_webinar_followup',
+    ]);
+  });
+
   it('… lead taps “Not now” → asked for a better time, then Stage C nurture at 11 AM, closed-lost on day 15', async () => {
     await askForCallback();
     await noAnswerAndMessage('2026-11-03 12:00');
@@ -1176,8 +1188,9 @@ describe('callback follow-ups', () => {
     expect(await dispatchJourneyInbound(db(), { accountId: 'acct', contactId: 'c1', text: 'tomorrow 5 pm' }, deps)).toBe(false);
     await runUntil('2026-11-25 00:00');
     expect(log().filter((l) => l.includes('coldlead'))).toEqual(
-      // back in nurture after "Not now": the next send waits 48h after Tuesday's (1 marketing / 48h)
-      ['Tue 03', 'Thu 05', 'Sun 08'].map((d) => `${d} 11:00 sg_nurture_coldlead`)
+      // back in nurture after "Not now": the next send waits 48h after Tuesday's (1 marketing / 48h);
+      // that skipped Wednesday doesn't use up a send, so the stage still sends 3 (every 3rd day)
+      ['Tue 03', 'Thu 05', 'Sun 08', 'Wed 11'].map((d) => `${d} 11:00 sg_nurture_coldlead`)
     );
     expect(hasTag('closed_lost')).toBe(true);
   });
@@ -1211,6 +1224,7 @@ describe('callback follow-ups', () => {
     await askForCallback();
     await noAnswerAndMessage('2026-11-03 12:00');
     expect(await noAnswer('2026-11-04 12:00')).toMatchObject({ action: 'none', count: 2 });
+    const attempt = request().handled_at;
     expect(request()).toMatchObject({ status: 'no_answer' });
     expect(hasTag('callback_requested')).toBe(true);
     await runUntil('2026-11-07 12:00');
@@ -1218,6 +1232,10 @@ describe('callback follow-ups', () => {
     expect(request().status).toBe('no_answer'); // still in Waiting for the team
     expect(templates('sg_nurture_coldlead').length).toBeGreaterThan(0); // and still nurtured meanwhile
     expect(tables.notifications.filter((n) => n.type === 'callback_returned')).toHaveLength(0);
+    // …but admins are told it has had no answer for 48h — once, not every minute.
+    await runCallbackFollowUps(db(), deps);
+    expect(tables.notifications.filter((n) => n.type === 'callback_overdue')).toHaveLength(1);
+    expect(request().handled_at).toBe(attempt); // the caller's last attempt is kept
   });
 
   it('2nd “No answer” (automatic return on) → request closed, tag removed, owner told, lead back in Stage C', async () => {

@@ -324,38 +324,49 @@ flowchart LR
 
 ## 10. Issues found
 
+> **Status (14 Dec 2026): issues 1–8 are fixed.** Migrations 111–113 cover issues 3, 4 and 7 and the data cleanup; the journey graph was rebuilt for issue 6. The fix for each issue is given after it.
+
 ### Confirmed in code
 
 1. **Callback follow-up skips webinar reminders.**
    - `startFollowUp` → `carriedContext` drops the outputs of every step reachable from the start node.
    - `cb_after` can reach `schedule` (via menu → reschedule), so `nodes.schedule` is deleted.
    - `cb_after` then never routes back to the 1 h reminder or the check-in. Every manually returned lead goes straight to nurture, even when their webinar is still ahead.
+   - **Fixed:** `carriedContext` now keeps a computed step's output when a step can read it before that step runs again.
 2. **No-answer callbacks can sit forever.**
    - The live journey has `callback_auto_return: false`.
    - After the 6 policy reminders, a `no_answer` request gets no return to nurture and no 48 h admin alert.
    - It only moves if someone clicks "Send message" or "Back to nurture".
+   - **Fixed:** admins are now notified once after 48 h. The 806 older requests were marked as already notified, to avoid a flood of alerts.
 3. **Re-asking for a callback doesn't restart the reminders.**
    - `open_callback_from_intent` (migration 110) reopens the request, but does not reset `reminder_count`, `escalated_at` or `next_reminder_at`.
    - If the status was already `new`, no new reminders are scheduled.
    - It also notifies the stored caller without checking that they are still active.
+   - **Fixed (migration 111):** reminders now start over, and an inactive caller is replaced through the round-robin.
 4. **A stale `callback_requested` tag blocks repeat taps.** While a request is open (`no_answer` / `called`), tapping "Call me" again changes nothing, because the tag is already present. No upgrade to HIGH and no caller notification.
+   - **Fixed:** a repeat tap now goes through `open_callback_from_intent`, the same path as "asked again".
 5. **Marketing frequency checks ignore successful retries.**
    - `marketing_engaged` and `marketing_rested` only look at `kind = 'template'` rows.
    - A message that failed and was then retried successfully still counts as "ignored". This can push a lead to `closed_lost` too early.
    - The 48 h rest check misses retries, so two marketing templates can be sent within 48 h.
+   - **Fixed:** the checks now count `retry` rows and skip the original rows that were retried.
 6. **Skipped nurture sends use up loop slots.**
    - When the 48 h rest check skips a send, the loop counter has already advanced. A stage can end in `closed_lost` after fewer real sends.
    - Re-entering Stage C or D in the same run continues the old loop count.
+   - **Fixed:** the checks now run before the loop counts a send, and a new step (`x_final`) closes the stage after its last send.
 7. **Sunday cutoff mismatch.**
    - The live setting is 12 PM (180 min).
    - The code default (`DEFAULT_WEBINAR_RULES`, 300 min) and the graph's built-in fallback and comments say 10 AM.
    - This only matters if settings are cleared or no sessions exist.
+   - **Fixed:** the default, the built-in fallback and the comments all say 12 PM now (migration 112).
 8. **Comment drift in `journeys/messages.ts`.** The header says 131049 is retried, but the code excludes it.
+   - **Fixed:** the comment now matches the code.
 
 ### Data issues (live)
 
 - **Tulips Kids:** installments total ₹7,000, but the conversion says ₹13,600.
 - **Mahesh (9422200211) and Mahesh Pankre (9673055887):** both have `closed_lost` alongside `paid`/`customer`.
+  - **Fixed:** `closed_lost` was removed from all 4 paid contacts that had it. A trigger now removes it whenever a contact gets `paid` or `customer` (migration 113).
 - **Paid-tab gaps:** Tulips Kids and nidhi malhotra (₹1,000) were missing from the Paid tab. They now appear as Part paid.
 - **`faq_text` variable is still a placeholder:** "PASTE FAQ ANSWERS HERE". It is unused, because FAQ answers are hard-coded in the `faq_a1`–`faq_a5` steps.
 

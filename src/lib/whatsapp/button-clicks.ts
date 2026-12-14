@@ -137,7 +137,7 @@ const CALLBACK_BUTTON_RE = /call[\s_-]*back|call\s*me/i;
  */
 export async function requestCallbackFromTap(
   db: SupabaseClient,
-  args: { accountId: string; contactId: string; message: InboundForClick }
+  args: { accountId: string; contactId: string; message: InboundForClick; conversationId?: string; waMessageId?: string }
 ): Promise<boolean> {
   const tap = extractButtonTap(args.message);
   if (!tap || !CALLBACK_BUTTON_RE.test(`${tap.text ?? ''} ${tap.payload ?? ''}`)) return false;
@@ -158,6 +158,23 @@ export async function requestCallbackFromTap(
       .eq('contact_id', args.contactId)
       .neq('status', 'done');
     if (!open) await db.from('contact_tags').delete().eq('contact_id', args.contactId).eq('tag_id', tag.id);
+    // Tapped again while a request is still open ("No answer", "Spoke to
+    // them", or a normal follow-up): the tag is already there, so the tag
+    // trigger would not fire. Treat it as asking again — priority, back to
+    // waiting, top of the list, caller told (same as a typed "call me").
+    else if (args.waMessageId) {
+      const label = (tap.text ?? tap.payload ?? 'Call me').slice(0, 200);
+      const { error } = await db.rpc('open_callback_from_intent', {
+        p_account_id: args.accountId,
+        p_contact_id: args.contactId,
+        p_conversation_id: args.conversationId ?? null,
+        p_message_id: args.waMessageId,
+        p_text: label,
+        p_definite: true,
+        p_meta: { source: 'button', requested_time: 'ASAP / time not specified' },
+      });
+      if (error) console.error('[button-clicks] callback asked again failed:', error.message);
+    }
     const { addContactTagIfAbsent } = await import('@/lib/contacts/tag-write');
     return await addContactTagIfAbsent(db, { accountId: args.accountId, contactId: args.contactId, tagId: tag.id as string });
   } catch (err) {
