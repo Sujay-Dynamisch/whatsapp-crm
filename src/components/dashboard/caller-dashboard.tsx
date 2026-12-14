@@ -4,12 +4,13 @@
 // sees only their own work — every query goes through the RLS client, so
 // the database limits it to the caller's own leads, chats and callbacks.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { formatDistanceToNow } from 'date-fns'
 import { CheckCircle2, MessageSquare, PhoneCall, Sparkles, UserPlus, Users } from 'lucide-react'
 
 import { createClient } from '@/lib/supabase/client'
+import { batchedRefresh } from '@/lib/realtime/batched'
 import { useRealtime } from '@/hooks/use-realtime'
 import { cn } from '@/lib/utils'
 
@@ -155,18 +156,27 @@ export function CallerDashboard({ userId, name }: { userId: string; name: string
     return () => window.clearInterval(t)
   }, [refresh])
 
-  useRealtime({ channelName: 'caller-dashboard', onMessageEvent: refresh, onConversationEvent: refresh })
+  // Live changes refresh at most once per 5s (none while hidden).
+  const batchRef = useRef<ReturnType<typeof batchedRefresh> | null>(null)
+  useEffect(() => {
+    const batch = batchedRefresh(refresh)
+    batchRef.current = batch
+    return () => batch.dispose()
+  }, [refresh])
+  const onLive = useCallback(() => batchRef.current?.trigger(), [])
+
+  useRealtime({ channelName: 'caller-dashboard', onMessageEvent: onLive, onConversationEvent: onLive })
 
   useEffect(() => {
     const db = createClient()
     const ch = db
       .channel('caller-dashboard-callbacks')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'callback_requests' }, () => refresh())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'callback_requests' }, onLive)
       .subscribe()
     return () => {
       void db.removeChannel(ch)
     }
-  }, [refresh])
+  }, [onLive])
 
   const first = (name ?? '').trim().split(/\s+/)[0] || 'there'
 

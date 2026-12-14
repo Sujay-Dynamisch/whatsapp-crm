@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { batchedRefresh } from '@/lib/realtime/batched';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -240,13 +241,17 @@ export default function CallbacksPage() {
   }, [data, statusFilter, dayFilter, search, t]);
 
   // New requests / updates from teammates show up without a refresh.
+  // Changes are batched (one reload per 5s, none while the tab is hidden):
+  // every change used to reload the whole page (~20 queries).
   useEffect(() => {
     const supabase = createClient();
+    const batch = batchedRefresh(() => void load());
     const channel = supabase
       .channel('callbacks-page')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'callback_requests' }, () => void load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'callback_requests' }, batch.trigger)
       .subscribe();
     return () => {
+      batch.dispose();
       supabase.removeChannel(channel);
     };
   }, [load]);
