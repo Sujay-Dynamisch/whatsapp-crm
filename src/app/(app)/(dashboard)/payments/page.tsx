@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Trash2,
   Undo2,
   Wallet,
   X,
@@ -61,6 +62,8 @@ interface Lead {
   total_price?: number | null;
   plan?: 'full' | 'advance' | null;
   received?: number;
+  /** In Paid, but only an advance / part payment so far. */
+  part_paid?: boolean;
   balance?: number | null;
 }
 
@@ -178,6 +181,32 @@ export default function PaymentsPage() {
         return;
       }
       toast.success(t('markedNotPaid', { name: nameOf(lead) }));
+      await load();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function removeCard(lead: Lead) {
+    if (
+      !(await confirmDialog({
+        title: `Remove ${nameOf(lead)} from Payments?`,
+        description:
+          'Their recorded payments move to Trash (you can restore them), and the price, payment record and payment tags are removed. The contact, chats and journey are not touched.',
+        destructive: true,
+        confirmLabel: 'Remove card',
+      }))
+    )
+      return;
+    setBusyId(lead.contact_id);
+    try {
+      const res = await fetch(`/api/payments/${lead.contact_id}/card`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json?.error || t('saveFailed'));
+        return;
+      }
+      toast.success(`${nameOf(lead)} removed from Payments`);
       await load();
     } finally {
       setBusyId(null);
@@ -350,8 +379,13 @@ export default function PaymentsPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate font-semibold text-foreground">{name}</p>
-                      <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', STATUS_STYLE[l.status])}>
-                        {t(`status.${l.status}`)}
+                      <span
+                        className={cn(
+                          'rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                          l.part_paid ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400' : STATUS_STYLE[l.status]
+                        )}
+                      >
+                        {l.part_paid ? 'Part paid' : t(`status.${l.status}`)}
                       </span>
                     </div>
                     {l.contact_phone && (
@@ -380,7 +414,12 @@ export default function PaymentsPage() {
                       {l.status === 'paid' && l.paid_at && (
                         <p className="font-medium text-emerald-600 dark:text-emerald-400">
                           {t('paidLine', {
-                            amount: l.amount !== null ? money(Number(l.amount), stats?.currency ?? 'INR') : t('amountUnknown'),
+                            amount:
+                              l.amount !== null
+                                ? money(Number(l.amount), stats?.currency ?? 'INR')
+                                : l.received
+                                  ? money(Number(l.received), stats?.currency ?? 'INR')
+                                  : t('amountUnknown'),
                             method: l.method ? t(`method.${l.method}`) : '—',
                             when: format(new Date(l.paid_at), 'MMM d, h:mm a'),
                           })}
@@ -446,11 +485,25 @@ export default function PaymentsPage() {
                       {t('call')}
                     </a>
                   )}
-                  {canSendMessages && l.status === 'paid' && (
+                  {canSendMessages && l.status === 'paid' && !l.part_paid && (
                     <Hint text="Undo Mark fully paid: removes the “paid” tag and payment record, and restarts their payment reminders.">
                       <Button size="sm" variant="ghost" disabled={busy} onClick={() => void markNotPaid(l)}>
                         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
                         {t('markNotPaid')}
+                      </Button>
+                    </Hint>
+                  )}
+                  {canManageMembers && (
+                    <Hint text="Admins: remove this card from Payments. Its payments go to Trash (restorable); the contact, chats and journey stay.">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void removeCard(l)}
+                        className="ml-auto text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
+                        aria-label={`Remove ${name} from Payments`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </Hint>
                   )}

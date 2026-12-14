@@ -902,7 +902,7 @@ async function processMessage(
     clickedAt: new Date(parseInt(message.timestamp) * 1000),
   })
   // Callback button tapped anywhere → open a Callback request (tag trigger).
-  await requestCallbackFromTap(supabaseAdmin(), { accountId, contactId: contactRecord.id, message })
+  await requestCallbackFromTap(supabaseAdmin(), { accountId, contactId: contactRecord.id, message, conversationId: conversation.id, waMessageId: message.id })
 
   // Translation + voice-note transcription (migration 049). Runs before
   // automations and the AI so a voice note's transcript can trigger

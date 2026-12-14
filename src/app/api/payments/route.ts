@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     const tagIds = [pendingId, paidId, closedId].filter((x): x is string => !!x);
 
     // Every row (the API caps one request at 1000 — fetchAll pages).
-    const [linkRows, recordRows] = await Promise.all([
+    const [linkRows, recordRows, installmentRows] = await Promise.all([
       tagIds.length
         ? fetchAll((from, to) =>
             supabase.from('contact_tags').select('contact_id, tag_id, created_at').in('tag_id', tagIds).order('contact_id').order('tag_id').range(from, to)
@@ -55,6 +55,10 @@ export async function GET(request: Request) {
         : Promise.resolve([]),
       fetchAll((from, to) =>
         supabase.from('payment_records').select('contact_id, amount, method, note, paid_at').eq('account_id', accountId).order('contact_id').range(from, to)
+      ),
+      // Ledger payments (095): an advance / part payment counts as paid here too.
+      fetchAll((from, to) =>
+        supabase.from('payment_installments').select('contact_id, amount, paid_on, created_at').eq('account_id', accountId).order('id').range(from, to)
       ),
     ]);
     const links = { data: linkRows };
@@ -84,6 +88,22 @@ export async function GET(request: Request) {
       const r = lead(rec.contact_id);
       paidSet.add(rec.contact_id);
       Object.assign(r, { paid_at: rec.paid_at, amount: rec.amount, method: rec.method, note: rec.note });
+    }
+    // Any money received (advance, part or full) → Paid tab; "Part paid" shows
+    // from the balance. The paid TAG still means fully paid (journeys stop on it).
+    const fullyPaid = new Set(paidSet); // paid tag / record = fully paid
+    const lastPaid = new Map<string, string>();
+    const gotSoFar = new Map<string, number>();
+    for (const x of installmentRows as { contact_id: string; amount: number; paid_on: string | null; created_at: string }[]) {
+      gotSoFar.set(x.contact_id, (gotSoFar.get(x.contact_id) ?? 0) + Number(x.amount));
+      const at = x.paid_on ? `${x.paid_on}T12:00:00+05:30` : x.created_at;
+      if (!lastPaid.has(x.contact_id) || Date.parse(at) > Date.parse(lastPaid.get(x.contact_id)!)) lastPaid.set(x.contact_id, at);
+    }
+    for (const [id, got] of gotSoFar) {
+      if (got <= 0) continue;
+      const r = lead(id);
+      paidSet.add(id);
+      if (!r.paid_at) r.paid_at = new Date(lastPaid.get(id)!).toISOString();
     }
     for (const [id, r] of leads) {
       r.status = paidSet.has(id) ? 'paid' : closedSet.has(id) ? 'closed' : 'pending';
@@ -130,6 +150,8 @@ export async function GET(request: Request) {
         const got = Math.round((received.get(r.contact_id) ?? 0) * 100) / 100;
         return {
           ...r,
+          // Paid tab, but only an advance / part so far (no paid tag or record yet).
+          part_paid: r.status === 'paid' && !fullyPaid.has(r.contact_id),
           contact_name: contacts.get(r.contact_id)?.name ?? null,
           contact_phone: contacts.get(r.contact_id)?.phone ?? null,
           in_journey: running.has(r.contact_id),

@@ -355,18 +355,22 @@ async function evaluateCondition(
   return false;
 }
 
-/** Template sends to this contact (any run), newest first. */
+/**
+ * Template sends to this contact (any run), newest first. A failed send
+ * that was retried counts as its retry (the 'retry' row), not as a refusal.
+ */
 async function templateSends(db: SupabaseClient, e: EnrollmentRow, cfg: NodeConfigs['condition'], sinceIso: string) {
   let q = db
     .from('journey_messages')
-    .select('template_name, status, created_at')
+    .select('template_name, status, created_at, resolved')
     .eq('account_id', e.account_id)
     .eq('contact_id', e.contact_id)
-    .eq('kind', 'template')
+    .in('kind', ['template', 'retry'])
     .gte('created_at', sinceIso);
   if (cfg.templates?.length) q = q.in('template_name', cfg.templates);
   const { data } = await q.order('created_at', { ascending: false }).limit(20);
-  const rows = (data ?? []) as { template_name: string | null; status: string; created_at: string }[];
+  const rows = ((data ?? []) as { template_name: string | null; status: string; created_at: string; resolved?: string | null }[])
+    .filter((r) => r.resolved !== 'retried');
   return rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
