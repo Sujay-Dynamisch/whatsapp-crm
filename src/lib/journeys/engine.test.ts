@@ -726,6 +726,9 @@ describe('journey message log, retries and fallbacks (migration 056)', () => {
     expect(metaErrorCode('(#132001) Template name does not exist')).toBe(132001);
     expect(metaErrorCode('[131049] not delivered')).toBe(131049);
     expect(metaErrorCode('Meta API error: 500')).toBeNull();
+    // Graph API's short general codes (14 Dec: a confirmation hit "(#2)" and was never retried).
+    expect(metaErrorCode('(#2) Service temporarily unavailable')).toBe(2);
+    expect(planRetry({ kind: 'template', attempt: 1, errorCode: 2, retryUntil: null, now: new Date('2026-12-14T07:54:00Z') })).not.toBeNull();
     const base = { kind: 'template' as const, attempt: 1, errorCode: 131056, now: T0 };
     expect(planRetry({ ...base, errorCode: 131049, retryUntil: null })).toBeNull(); // marketing cap: never retried
     expect(planRetry({ ...base, retryUntil: null })).toBe(minutes(240).toISOString());
