@@ -9,10 +9,10 @@
 //     One reminder ("starting in 1 hour") at 7 PM / 2 PM, check-in 7 AM
 //     next day. (The 2 PM / 11 AM reminder was removed in Dec 2026 to save cost.)
 //   * Replies to the lead's own message go out at once.
-//   * Payment nudges are free-form text, so they must land inside
-//     WhatsApp's 24-hour window: +6h / +18h after the link, moved out of
-//     night hours (9 PM–9 AM → 9 AM), and skipped when that would push
-//     them past the window (a window_open check guards the send too).
+//   * One payment nudge ("Have you paid?", free-form buttons, no link), so it
+//     must land inside WhatsApp's 24-hour window: +16h after the link, moved
+//     out of night hours (9 PM–9 AM → 9 AM), and skipped when that would push
+//     it past the window (a window_open check guards the send too).
 //   * Nurture (Meta quality): Stages B–D send 3 templates at 11:00 AM,
 //     every 3rd day; Stage A (never replied) sends 2, a day after the
 //     check-in and 4 days later. Then CLOSED-LOST. A lead whose last 2
@@ -49,8 +49,8 @@ export const DAY_START_HOUR = 9;
 export const DAY_END_HOUR = 21;
 /** Ids of the nurture "wait" steps (in-flight runs parked there are realigned on rebuild). */
 export const NURTURE_WAIT_IDS = ['a_wait', 'b_wait', 'c_wait', 'd_wait'];
-/** The wait before payment nudge 2 (in-flight runs parked there at night are moved to 9 AM on rebuild). */
-export const NUDGE2_WAIT_ID = 'reply_pay2';
+/** Waits of the removed second payment nudge (Dec 2026); --rebuild moves runs parked there to 'reply_nudge'. */
+export const OLD_NUDGE_WAIT_IDS = ['reply_pay2', 'reply_pay3'];
 
 // Every code step reads the engine's clock ($input.now), so a run that
 // resumes late, or a test with a simulated clock, computes from the
@@ -175,6 +175,8 @@ return {
 
 // Payment nudge plan, from the moment the payment link went out (right
 // after the lead's reply, so the 24-hour window ends ~24h from now).
+// One nudge ("Have you paid?") ~16h after the link, moved out of 9 PM–9 AM;
+// skipped if that lands within 30 min of the window closing.
 // A run that was already waiting for nudge 1 before this version has
 // no plan: it plans as if the link went out 6 hours ago.
 export const paymentPlanCode = `${CLOCK}
@@ -187,8 +189,8 @@ const daytime = (t) => {
   return t;
 };
 const end = BASE + 24 * H, latest = end - 30 * M;
-const n1 = daytime(BASE + 6 * H), n1ok = n1 <= latest;
-const n2 = daytime(Math.max(BASE + 18 * H, (n1ok ? n1 : BASE) + 3 * H)), n2ok = n2 <= latest;
+const n1 = daytime(BASE + 16 * H), n1ok = n1 <= latest;
+const n2 = end, n2ok = false; // one nudge only (Dec 2026)
 const iso = (t) => new Date(t).toISOString();
 return {
   n1_ok: n1ok ? 'yes' : 'no',
@@ -384,8 +386,8 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   }, { next: 'reply_menu' });
   add('menu_retry', 'send_text', 'Ask for 1–4', { text: 'Please reply with 1, 2, 3 or 4 so I can help you with your next step. 🙏' }, { next: 'reply_menu' });
 
-  // Payment link → up to 2 daytime nudges inside the 24-hour window →
-  // Stage D nurture. Payment received = tag "paid" → the run stops (WON).
+  // Payment link → one daytime "Have you paid?" nudge inside the 24-hour
+  // window → Stage D nurture. Payment received = tag "paid" → the run stops (WON).
   // Only reached when the customer chose to join → always sent (on_request),
   // even after an earlier link for this engagement.
   add('pay_link', 'send_text', 'Send payment link', {
@@ -395,22 +397,40 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('tag_paylink', 'add_tag', 'Tag: payment_link_sent', { tag_id: tag.payment_link_sent }, { next: 'pay_plan' });
   // A plan error falls back to the plain checks below (window guard still applies).
   add('pay_plan', 'code', 'Plan nudges (daytime, inside 24h)', { code: paymentPlanCode }, { success: 'reply_pay', error: 'pay_n1_due' });
-  add('reply_pay', 'wait_for_reply', 'Wait until nudge 1', { amount: 6, unit: 'hours', until: '{{ nodes.pay_plan.step1_iso }}' }, { replied: 'pay_reply', timeout: 'pay_has_plan' });
+  add('reply_pay', 'wait_for_reply', 'Wait until the nudge', { amount: 6, unit: 'hours', until: '{{ nodes.pay_plan.step1_iso }}' }, { replied: 'pay_reply', timeout: 'pay_has_plan' });
   // Runs that were already waiting here before this version have no plan yet.
   add('pay_has_plan', 'condition', 'Nudge plan made?', { kind: 'expression', left: '{{ nodes.pay_plan.end_iso }}', op: 'not_empty', right: '' }, { yes: 'pay_n1_due', no: 'pay_late' });
   add('pay_late', 'set_variable', 'Plan for an older run', { assignments: [{ key: 'pay_late', value: 'yes' }] }, { next: 'pay_plan' });
-  add('pay_n1_due', 'condition', 'Nudge 1 fits the window?', notNo('{{ nodes.pay_plan.n1_ok }}'), { yes: 'pay_n1_open', no: 'pay_n2_due' });
-  add('pay_n1_open', 'condition', '24h window still open?', { kind: 'window_open' }, { yes: 'pay_nudge1', no: 'd_slot' });
-  add('pay_nudge1', 'send_text', 'Payment nudge 1', {
-    text: `Hi ${NAME}, just checking in 😊 Your spot in Revibe is still open.\n\nComplete your enrollment here:\n{{ vars.payment_link }}\n\nAny questions? Just reply here.\n\n— Swapnil Gautam`,
-  }, { next: 'reply_pay2' });
-  add('reply_pay2', 'wait_for_reply', 'Wait until nudge 2', { amount: 12, unit: 'hours', until: '{{ nodes.pay_plan.step2_iso }}' }, { replied: 'pay_reply', timeout: 'pay_n2_due' });
-  add('pay_n2_due', 'condition', 'Nudge 2 fits the window?', notNo('{{ nodes.pay_plan.n2_ok }}'), { yes: 'pay_n2_open', no: 'd_slot' });
-  add('pay_n2_open', 'condition', '24h window still open?', { kind: 'window_open' }, { yes: 'pay_nudge2', no: 'd_slot' });
-  add('pay_nudge2', 'send_text', 'Payment nudge 2', {
-    text: `Hi ${NAME}, your payment link is still active:\n{{ vars.payment_link }}\n\nIf something is holding you back — instalments, what's included, start date — reply and I'll sort it personally.\n\n— Swapnil Gautam`,
-  }, { next: 'reply_pay3' });
-  add('reply_pay3', 'wait_for_reply', 'Wait until 24h after the link', { amount: 5, unit: 'hours', until: '{{ nodes.pay_plan.end_iso }}' }, { replied: 'pay_reply', timeout: 'd_slot' });
+  add('pay_n1_due', 'condition', 'Nudge fits the window?', notNo('{{ nodes.pay_plan.n1_ok }}'), { yes: 'pay_n1_open', no: 'd_slot' });
+  add('pay_n1_open', 'condition', '24h window still open?', { kind: 'window_open' }, { yes: 'pay_nudge', no: 'd_slot' });
+  // ~16h after the link: a free message asking whether they paid. Some leads
+  // read "Ready to Join" as joining the webinar again, so it says this is
+  // the Revibe program. No link inside — "Send payment link" asks for it.
+  add('pay_nudge', 'send_buttons', 'Payment nudge: have you paid?', {
+    text: `Hi ${NAME} 😊 Just checking — have you completed your *Revibe program* enrollment?\n\n_(This is for joining the program, not the webinar.)_\n\n— Swapnil Gautam`,
+    buttons: [{ title: "Yes, I've paid" }, { title: 'Send payment link' }, { title: 'I have a question' }],
+  }, { next: 'reply_nudge' });
+  add('reply_nudge', 'wait_for_reply', 'Wait until 24h after the link', { amount: 8, unit: 'hours', until: '{{ nodes.pay_plan.end_iso }}' }, { replied: 'nudge_pick', timeout: 'd_slot' });
+  add('nudge_pick', 'switch', 'Nudge reply', {
+    value: lc,
+    cases: [
+      { op: 'equals', value: "yes, i've paid", label: "Yes, I've paid" },
+      { op: 'contains', value: 'not paid', label: 'Not paid yet' },
+      { op: 'contains', value: 'payment link', label: 'Send payment link' },
+      { op: 'contains', value: 'question', label: 'I have a question' },
+      { op: 'contains', value: 'paid', label: 'Paid (typed)' },
+    ],
+  }, { case_0: 'paid_ack', case_1: 'pay_link', case_2: 'pay_link', case_3: 'faq', case_4: 'paid_ack', default: 'pay_reply' });
+  // "Paid": ask for the screenshot (the screenshot check then stops the run
+  // and tells the team) and hand the lead to their caller to verify — no
+  // more automatic sales messages.
+  add('paid_ack', 'send_text', 'Paid → ask for the screenshot', {
+    text: `Thank you, ${NAME}! 🙏\n\nPlease share your payment screenshot here, and our team will confirm your enrollment shortly.\n\n— Swapnil Gautam`,
+  }, { next: 'paid_team' });
+  add('paid_team', 'condition', 'Callback requests on?', { kind: 'feature_enabled', feature: 'callbacks' }, { yes: 'paid_verify', no: 'paid_assign' });
+  add('paid_verify', 'add_tag', 'Caller verifies the payment (callback request)', { tag_id: tag.callback_requested }, { next: 'reply_paid' });
+  add('paid_assign', 'conversation', 'Assign Swapnil to verify the payment', { action: 'assign', user_id: ownerUserId }, { next: 'reply_paid' });
+  add('reply_paid', 'wait_for_reply', 'Wait 48h after "paid"', { amount: 48, unit: 'hours' }, { replied: 'pay_reply', timeout: 'end' });
   add('pay_reply', 'switch', 'Payment reply', {
     value: lc,
     cases: [
@@ -656,17 +676,3 @@ export function realignedNurtureTime(oldNextRunAt: string): string | null {
   return new Date(at - IST).toISOString();
 }
 
-/**
- * A run parked before payment nudge 2 from before this version, due at
- * night: move it to 9 AM IST (the window check still guards the send).
- * Daytime times are kept (null).
- */
-export function realignedNudgeTime(oldNextRunAt: string): string | null {
-  const old = Date.parse(oldNextRunAt);
-  if (!Number.isFinite(old)) return null;
-  const H = 3600e3, DAY = 864e5, IST = 5.5 * H;
-  const ist = old + IST, day = Math.floor(ist / DAY) * DAY, h = (ist - day) / H;
-  if (h >= DAY_START_HOUR && h < DAY_END_HOUR) return null;
-  const at = h < DAY_START_HOUR ? day + DAY_START_HOUR * H : day + DAY + DAY_START_HOUR * H;
-  return new Date(at - IST).toISOString();
-}

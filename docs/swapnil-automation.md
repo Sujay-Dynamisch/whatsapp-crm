@@ -17,7 +17,7 @@ flowchart LR
   J --> BOOK[Book webinar session]
   BOOK --> MSG[Confirm → 1h reminder → next-day check-in]
   MSG --> MENU{Lead's answer}
-  MENU -->|Attended / Ready| PAY[Payment link + 2 nudges]
+  MENU -->|Attended / Ready| PAY[Payment link + 1 "have you paid?" nudge]
   MENU -->|Missed| BOOK
   MENU -->|Question| FAQ[FAQ]
   MENU -->|Call me| CB[Callback queue → caller]
@@ -166,14 +166,14 @@ Free-text testimonial requests outside a journey wait are answered directly by t
 ```mermaid
 flowchart TD
   PL[pay_link: send link razorpay.me/…] --> TG[tag payment_link_sent]
-  TG --> PP[pay_plan: deadline = +24h<br/>nudges moved out of 9 PM–9 AM]
-  PP --> N1{Nudge 1 at +6h fits before deadline−30m<br/>and 24h window open?}
-  N1 -->|Yes| S1[Free-text nudge 1]
+  TG --> PP[pay_plan: deadline = +24h<br/>nudge moved out of 9 PM–9 AM]
+  PP --> N1{Nudge at +16h fits before deadline−30m<br/>and 24h window open?}
+  N1 -->|Yes| S1["Have you paid? (buttons, no link)"]
   N1 -->|No| D
-  S1 --> N2{Nudge 2 at +18h / ≥3h after n1<br/>fits & window open?}
-  N2 -->|Yes| S2[Free-text nudge 2]
-  N2 -->|No| D
-  S2 --> W[wait to +24h] --> D[Stage D]
+  S1 -->|Yes, I've paid| PA[ask screenshot + caller verifies] --> END[wait 48h → end]
+  S1 -->|Send payment link| PL
+  S1 -->|I have a question| FAQ[FAQ]
+  S1 -->|no reply| W[wait to +24h] --> D[Stage D]
   PL -. any reply .-> PR{pay_reply}
   PR -->|not proceeding| CL[manually_closed]
   PR -->|complete payment / join| PL

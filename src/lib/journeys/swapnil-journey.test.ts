@@ -11,7 +11,6 @@ import {
   NURTURE_HOUR,
   TAGS,
   buildJourney,
-  realignedNudgeTime,
   realignedNurtureTime,
   type TagIds,
 } from '../../../scripts/swapnil/journey-graph';
@@ -47,8 +46,15 @@ function fakeDb(): SupabaseClient {
       let returning = false;
       let limitN = Infinity;
       let offsetN = 0;
+      let ignoreDup = false;
 
       const run = () => {
+        if (op === 'insert' && table === 'payment_link_state') {
+          // Unique (account_id, idem_key), like the real table.
+          const fresh = inserted.filter((r) => !rows.some((x) => x.account_id === r.account_id && x.idem_key === r.idem_key));
+          if (fresh.length < inserted.length && !ignoreDup) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+          inserted = fresh;
+        }
         if (op === 'insert') {
           for (const r of inserted) {
             if (
@@ -90,6 +96,7 @@ function fakeDb(): SupabaseClient {
           return b;
         },
         insert: (r: Row | Row[]) => ((op = 'insert'), (inserted = Array.isArray(r) ? r : [r]), b),
+        upsert: (r: Row | Row[], o?: { ignoreDuplicates?: boolean }) => ((op = 'insert'), (ignoreDup = Boolean(o?.ignoreDuplicates)), (inserted = Array.isArray(r) ? r : [r]), b),
         update: (p: Row) => ((op = 'update'), (patch = p), b),
         delete: () => ((op = 'delete'), b),
         eq: (c: string, v: unknown) => (preds.push((r) => readPath(r, c) === v), b),
@@ -681,8 +688,10 @@ describe('conversion menu', () => {
 // ============================================================
 describe('payment link → nudges → Stage D', () => {
   const D_DATES = ['Thu 05', 'Sun 08', 'Wed 11'];
+  const NUDGE = 'Hi Asha 😊 Just checking — have you completed your *Revibe program* enrollment?';
+  const isNudge = (s: { kind: string; text?: string }) => s.kind === 'text' && /Just checking/.test(s.text!);
 
-  it('“Ready to Join” at 8:59 PM → link at once; nudges held to daytime (9 AM, 2:59 PM); Stage D at 11 AM; lost day 15', async () => {
+  it('“Ready to Join” at 8:59 PM → link at once; one “have you paid?” nudge 16h later (12:59 PM); Stage D at 11 AM; lost day 15', async () => {
     await register('2026-11-02 10:00');
     await reply('Ready to Join', '2026-11-03 20:59');
     expect(log().at(-1)).toBe('Tue 03 20:59 text:Great decision, Asha! 🎉');
@@ -690,40 +699,42 @@ describe('payment link → nudges → Stage D', () => {
     expect(hasTag('payment_link_sent')).toBe(true);
     await runUntil('2026-11-25 00:00');
     expect(log(4)).toEqual([
-      'Wed 04 09:00 text:Hi Asha, just checking in 😊 Your spot in Revibe is still open.',
-      'Wed 04 14:59 text:Hi Asha, your payment link is still active:',
+      `Wed 04 12:59 text:${NUDGE}`,
       ...D_DATES.map((d) => `${d} 11:00 sg_testimonial_reprompt`),
     ]);
+    expect(sent.find(isNudge)!.text).toContain("[Yes, I've paid | Send payment link | I have a question]");
+    expect(sent.find(isNudge)!.text).toContain('not the webinar');
+    expect(sent.find(isNudge)!.text).not.toContain(LINKS.pay); // no link in the nudge
     expect(templates('sg_testimonial_reprompt')[0].params).toEqual(['Asha']); // no link in the nurture
     expect(hasTag('closed_lost')).toBe(true);
   });
 
-  it('“1” at 3 AM → nudge 1 at 9 AM; nudge 2 would fall outside the 24h window → skipped, straight to Stage D', async () => {
+  it('“1” at 3 AM → the nudge at 7 PM (16h later); Stage D next day', async () => {
     await register('2026-11-02 10:00');
     await reply('I attended', '2026-11-04 03:00'); // within the 24h after the 7 AM check-in
     await reply('1'); // Ready to Join
     await runUntil('2026-11-06 00:00');
     expect(log(4)).toEqual([
       'Wed 04 03:00 text:Great decision, Asha! 🎉',
-      'Wed 04 09:00 text:Hi Asha, just checking in 😊 Your spot in Revibe is still open.',
+      `Wed 04 19:00 text:${NUDGE}`,
       'Thu 05 11:00 sg_testimonial_reprompt',
     ]);
     expect(run().status).toBe('waiting');
   });
 
-  it('“1” at 10 AM → nudges at 4 PM and 9 AM next day (both inside the window)', async () => {
+  it('“1” at 10 AM → the nudge would be at 2 AM → held to 9 AM (still inside the window)', async () => {
     await register('2026-11-02 10:00');
     await reply('I attended', '2026-11-03 10:00');
     await reply('1'); // Ready to Join
     await runUntil('2026-11-05 00:00');
     expect(log(5)).toEqual([
-      'Tue 03 16:00 text:Hi Asha, just checking in 😊 Your spot in Revibe is still open.',
-      'Wed 04 09:00 text:Hi Asha, your payment link is still active:',
+      `Wed 04 09:00 text:${NUDGE}`,
       'Wed 04 11:00 sg_testimonial_reprompt',
     ]);
   });
 
-  it('nudges never go out at night or after the 24h window, whenever the lead taps Join', async () => {
+  it('the nudge never goes out at night or after the 24h window, whenever the lead taps Join', async () => {
+    let total = 0;
     for (let hour = 0; hour < 24; hour++) {
       tables.journey_enrollments = [];
       tables.journey_events = [];
@@ -738,8 +749,9 @@ describe('payment link → nudges → Stage D', () => {
       await reply('1'); // Ready to Join
       const linkAt = clock.getTime();
       await runUntil(new Date(linkAt + 3 * 24 * H));
-      const nudges = sent.filter((s) => s.kind === 'text' && /checking in|still active/.test(s.text!));
-      expect(nudges.length, `join at ${label(new Date(linkAt))}`).toBeGreaterThanOrEqual(1);
+      const nudges = sent.filter(isNudge);
+      expect(nudges.length, `join at ${label(new Date(linkAt))}`).toBeLessThanOrEqual(1);
+      total += nudges.length;
       for (const s of nudges) {
         expect(istHour(s.at), label(s.at)).toBeGreaterThanOrEqual(DAY_START_HOUR);
         expect(istHour(s.at), label(s.at)).toBeLessThan(DAY_END_HOUR);
@@ -748,6 +760,7 @@ describe('payment link → nudges → Stage D', () => {
       expect(run().status).toBe('waiting'); // never failed; parked in Stage D
       expect(templates('sg_testimonial_reprompt').length).toBeGreaterThanOrEqual(1);
     }
+    expect(total).toBeGreaterThanOrEqual(12); // most join times get the nudge
   }, 120_000);
 
   it('24h window found closed before a nudge → nudge skipped, run continues to Stage D (never fails)', async () => {
@@ -757,9 +770,54 @@ describe('payment link → nudges → Stage D', () => {
     // The window is older than we planned for (e.g. clock skew): last message 23h ago.
     tables.conversations[0].last_customer_message_at = new Date(clock.getTime() - 23 * H).toISOString();
     await runUntil('2026-11-05 00:00');
-    expect(sent.filter((s) => s.kind === 'text' && /checking in|still active/.test(s.text!))).toHaveLength(0);
+    expect(sent.filter(isNudge)).toHaveLength(0);
     expect(log().at(-1)).toBe('Wed 04 11:00 sg_testimonial_reprompt');
     expect(run().status).toBe('waiting');
+  });
+
+  const toNudge = async () => {
+    await register('2026-11-02 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join → link; nudge at Wed 09:00
+    await runUntil('2026-11-04 09:30');
+    expect(sent.filter(isNudge)).toHaveLength(1);
+  };
+
+  it('nudge “Yes, I\'ve paid” → screenshot request + caller verifies (callback request); no Stage D sales messages', async () => {
+    await toNudge();
+    await tap("Yes, I've paid", '2026-11-04 09:40');
+    expect(sent.at(-1)!.text).toContain('Please share your payment screenshot here');
+    expect(hasTag('callback_requested')).toBe(true);
+    const count = sent.length;
+    await runUntil('2026-11-25 00:00');
+    expect(templates('sg_testimonial_reprompt')).toHaveLength(0);
+    expect(sent.length).toBe(count);
+  });
+
+  it('nudge “Send payment link” → the link again; “I have a question” → FAQ', async () => {
+    await toNudge();
+    await tap('Send payment link', '2026-11-04 09:40');
+    expect(sent.at(-1)!.text).toContain(LINKS.pay);
+    tables.journey_enrollments = [];
+    sent = [];
+    await toNudge();
+    await tap('I have a question', '2026-11-04 09:40');
+    expect(sent.at(-1)!.text).not.toContain(LINKS.pay);
+    expect(sent.at(-1)!.text).toMatch(/1/);
+  });
+
+  it('no answer to the nudge → Stage D at 11 AM after the window', async () => {
+    await toNudge();
+    await runUntil('2026-11-05 00:00');
+    expect(log().at(-1)).toBe('Wed 04 11:00 sg_testimonial_reprompt');
+  });
+
+  it('caller management on → the nudge is still sent (no link inside, so the one-link rule does not block it)', async () => {
+    features.off.delete('caller_management');
+    await toNudge();
+    expect(sent.filter((m) => m.text?.includes(LINKS.pay))).toHaveLength(1); // the link itself, once
+    await tap('Send payment link', '2026-11-04 09:40');
+    expect(sent.filter((m) => m.text?.includes(LINKS.pay))).toHaveLength(2); // asked for → sent again
   });
 
   it('Stage D “Complete Payment” → link again; “I Have a Question” → top-5 FAQ, a number → its answer, 6 → callback', async () => {
@@ -973,49 +1031,32 @@ describe('runs from before this version', () => {
     });
   };
 
-  it('parked waiting for payment nudge 1 (no plan stored) → plans its nudges in daytime', async () => {
+  it('parked waiting for payment nudge 1 (no plan stored) → plans the nudge in daytime', async () => {
     clock = ist('2026-11-10 12:00');
     parkOld('reply_pay', '2026-11-10 10:00', '2026-11-10 16:00'); // link 10:00, old nudge 1 at 16:00
     await runUntil('2026-11-12 00:00');
     expect(log()).toEqual([
-      'Tue 10 16:00 text:Hi Asha, just checking in 😊 Your spot in Revibe is still open.',
-      'Wed 11 09:00 text:Hi Asha, your payment link is still active:', // not 4 AM
+      'Wed 11 09:00 text:Hi Asha 😊 Just checking — have you completed your *Revibe program* enrollment?', // 16h after the link = 2 AM → 9 AM
       'Wed 11 11:00 sg_testimonial_reprompt',
     ]);
     expect(run().status).toBe('waiting');
   });
 
-  it('parked for nudge 1 due at night → held to 9 AM, nudge 2 at 4 PM (window open until 10 PM)', async () => {
+  it('parked for nudge 1 due at night → the nudge 16h after the link (2 PM)', async () => {
     clock = ist('2026-11-10 23:00');
     parkOld('reply_pay', '2026-11-10 22:00', '2026-11-11 04:00'); // link 22:00, old nudge 1 at 04:00
     await runUntil('2026-11-12 23:00');
     expect(log()).toEqual([
-      'Wed 11 09:00 text:Hi Asha, just checking in 😊 Your spot in Revibe is still open.',
-      'Wed 11 16:00 text:Hi Asha, your payment link is still active:',
+      'Wed 11 14:00 text:Hi Asha 😊 Just checking — have you completed your *Revibe program* enrollment?',
       'Thu 12 11:00 sg_testimonial_reprompt',
     ]);
   });
 
-  it('parked for nudge 2 at night → --rebuild moves it to 9 AM, still inside the window', async () => {
+  it('parked on the removed nudge-2 wait → --rebuild moves it to reply_nudge until the window ends → Stage D', async () => {
     clock = ist('2026-11-10 17:00');
-    parkOld('reply_pay2', '2026-11-10 10:00', '2026-11-11 04:00');
-    const row = tables.journey_enrollments[0];
-    row.next_run_at = realignedNudgeTime(String(row.next_run_at));
+    parkOld('reply_nudge', '2026-11-10 10:00', '2026-11-11 10:00'); // what moveOldNudgeRuns leaves
     await runUntil('2026-11-12 12:00');
-    expect(log()).toEqual([
-      'Wed 11 09:00 text:Hi Asha, your payment link is still active:',
-      'Thu 12 11:00 sg_testimonial_reprompt',
-    ]);
-  });
-
-  it('realignedNudgeTime keeps daytime and moves night to 9 AM', () => {
-    const at = (s: string) => {
-      const r = realignedNudgeTime(ist(s).toISOString());
-      return r && label(new Date(r));
-    };
-    expect(at('2026-11-11 04:00')).toBe('Wed 11 09:00');
-    expect(at('2026-11-11 22:30')).toBe('Thu 12 09:00');
-    expect(at('2026-11-11 14:00')).toBeNull();
+    expect(log()).toEqual(['Wed 11 11:00 sg_testimonial_reprompt']);
   });
 
   it('realignedNurtureTime moves an old wait to the nearest 11 AM IST', () => {
