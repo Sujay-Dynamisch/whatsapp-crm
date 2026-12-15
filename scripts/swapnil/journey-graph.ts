@@ -548,13 +548,14 @@ return { route: 'nurture' };`,
   //     → skip today's send (at most 1 per person per 48h).
   // The checks run BEFORE the loop counts a send, so a skipped day (rested,
   // or no session scheduled yet) never uses up one of the stage's sends.
-  const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 3, everyDays = 3, firstH = 0) => {
+  const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 3, everyDays = 3, firstH = 0, utility = false) => {
     add(`${key}_slot`, 'code', `Stage ${key.toUpperCase()}: next 11 AM slot`, { code: nurtureSlotCode(key, everyDays, firstH) }, { success: `${key}_wait`, error: `${key}_wait` });
     add(`${key}_wait`, 'wait_for_reply', `Stage ${key.toUpperCase()}: wait for 11 AM (or a reply)`,
       { amount: 2, unit: 'days', until: `{{ nodes.${key}_slot.at }}` }, { replied: onReply, timeout: `${key}_final` });
-    add(`${key}_final`, 'condition', 'All sends done?', isYes(`{{ nodes.${key}_slot.final }}`), { yes: `loop_${key}`, no: `${key}_engaged` });
-    add(`${key}_engaged`, 'condition', 'Still reading our messages?', { kind: 'marketing_engaged', templates: MARKETING_TEMPLATES, limit: 2 }, { yes: `${key}_rested`, no: 'tag_lost' });
-    add(`${key}_rested`, 'condition', 'No marketing in the last 48h?', { kind: 'marketing_rested', templates: MARKETING_TEMPLATES, hours: 48 }, { yes: pre ?? `loop_${key}`, no: `${key}_slot` });
+    // A Utility stage skips the marketing checks (not counted by Meta's marketing cap).
+    add(`${key}_final`, 'condition', 'All sends done?', isYes(`{{ nodes.${key}_slot.final }}`), { yes: `loop_${key}`, no: utility ? (pre ?? `loop_${key}`) : `${key}_engaged` });
+    if (!utility) add(`${key}_engaged`, 'condition', 'Still reading our messages?', { kind: 'marketing_engaged', templates: MARKETING_TEMPLATES, limit: 2 }, { yes: `${key}_rested`, no: 'tag_lost' });
+    if (!utility) add(`${key}_rested`, 'condition', 'No marketing in the last 48h?', { kind: 'marketing_rested', templates: MARKETING_TEMPLATES, hours: 48 }, { yes: pre ?? `loop_${key}`, no: `${key}_slot` });
     // No session scheduled yet → skip today's nurture send (never advertise a session that doesn't exist).
     if (pre) {
       add(pre, 'code', 'Next webinar (IST)', { code: scheduleCode(true) }, { success: `${pre}_q` });
@@ -563,8 +564,11 @@ return { route: 'nurture' };`,
     add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: sends }, { each: `${key}_send`, done: 'tag_lost' });
     add(`${key}_send`, 'send_template', template, tpl(template, params, `{{ nodes.${key}_slot.retry_until }}`), { next: `${key}_slot` });
   };
-  stage('a', 'pre-webinar dropout', 'sg_nurture_prewebinar',
-    [NAME, '{{ nodes.a_next.date_text }}', '{{ nodes.a_next.time_text }}', '{{ nodes.a_next.link }}'], 'mark_menu', 'a_next', 2, 4, 24);
+  // Stage A (never replied): no marketing. One more Utility check-in about
+  // their own registration (same 4 options) at the next 11 AM ≥24h after
+  // the first; a reply goes to the check-in menu ("Couldn't attend" →
+  // next session, as requested). No reply → closed as lost.
+  stage('a', 'pre-webinar dropout', CHECKIN_TEMPLATE, [NAME, S('date_text')], 'mark_checkin', undefined, 1, 4, 24, true);
   stage('b', 'post check-in cold', 'sg_nurture_postwebinar', [NAME], 'mark_menu');
   stage('c', 'conversion menu cold', 'sg_nurture_coldlead', [NAME], 'mark_menu');
   // Testimonial Nurture (was Payment Nurture): no link in the nurture

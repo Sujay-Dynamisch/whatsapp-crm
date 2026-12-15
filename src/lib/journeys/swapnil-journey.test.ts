@@ -339,7 +339,6 @@ describe('graph', () => {
       sg_webinar_session_changed: 4,
       // Also the Stage D (Testimonial Nurture) template since 087.
       sg_testimonial_reprompt: 1,
-      sg_nurture_prewebinar: 4,
       sg_nurture_postwebinar: 1,
       sg_nurture_coldlead: 1,
       // Not in the PDF: the "we tried calling you" follow-up (migration 059).
@@ -456,27 +455,33 @@ describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 12 PM)', () => 
 describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → CLOSED-LOST on day 15', () => {
   const NURTURE_DATES_FROM_FRI_06 = ['Fri 06', 'Sun 08', 'Tue 10', 'Thu 12', 'Sat 14', 'Mon 16', 'Wed 18', 'Fri 20'];
 
-  it('never replied → no re-invite, Stage A (sg_nurture_prewebinar) × 2, then closed_lost (Meta spam fix)', async () => {
+  it('never replied → Stage A is one Utility check-in (no marketing), then closed_lost', async () => {
     await register('2026-11-02 10:00');
     await runUntil('2026-11-25 00:00');
     expect(log()).toEqual([
       'Mon 02 10:00 sg_registration_confirmed',
       'Mon 02 19:00 sg_webinar_session_reminder',
       'Tue 03 07:00 sg_webinar_followup',
-      // No reply at all → no automatic re-invite; two follow-ups only (day 3 and day 7).
-      'Thu 05 11:00 sg_nurture_prewebinar',
-      'Mon 09 11:00 sg_nurture_prewebinar',
+      // No reply at all → one more Utility check-in about their registration; no marketing.
+      'Thu 05 11:00 sg_webinar_followup',
     ]);
     expect(templates('sg_webinar_session_rebooked')).toHaveLength(0);
-    // Stage A invites to the next upcoming webinar (11 AM weekday → that night).
-    expect(templates('sg_nurture_prewebinar')[0].params).toEqual(['Asha', 'Thu, 5 Nov 2026', '8:00 PM IST', LINKS.webinar]);
-    expect(templates('sg_nurture_prewebinar')[1].params?.slice(1, 3)).toEqual(['Mon, 9 Nov 2026', '8:00 PM IST']);
+    expect(templates('sg_nurture_prewebinar')).toHaveLength(0);
+    expect(templates('sg_webinar_followup')[1].params).toEqual(templates('sg_webinar_followup')[0].params);
     expect(hasTag('closed_lost')).toBe(true);
     expect(run()).toMatchObject({ status: 'completed', current_node_id: 'end' });
     const lost = tables.journey_events.filter((e) => e.node_id === 'tag_lost' && e.event === 'entered');
     expect(lost).toHaveLength(1);
-    // Closed-lost the day after the last follow-up.
-    expect(label(new Date(String(run().completed_at)))).toBe('Tue 10 11:00');
+    // Closed-lost the day after the Stage A check-in.
+    expect(label(new Date(String(run().completed_at)))).toBe('Fri 06 11:00');
+  });
+
+  it('Stage A check-in answered "Couldn’t attend" → the next session, as requested', async () => {
+    await register('2026-11-02 10:00');
+    await runUntil('2026-11-05 12:00');
+    await tap('Couldn’t attend');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+    expect(hasTag('closed_lost')).toBe(false);
   });
 
   it('replied once, then went quiet → NO automatic re-invite (only on request), straight to their follow-ups', async () => {
@@ -814,7 +819,7 @@ describe('payment link → nudges → Stage D', () => {
 describe('STOP / kill switch', () => {
   it('STOP during nurture → opted out at once, nothing more', async () => {
     await register('2026-11-02 10:00');
-    await runUntil('2026-11-07 00:00');
+    await runUntil('2026-11-05 12:00');
     await reply('STOP');
     expect(run()).toMatchObject({ status: 'exited', last_error: 'Contact opted out (STOP)' });
     const count = sent.length;
@@ -865,14 +870,16 @@ describe('Meta delivery failures never stop the nurture', () => {
 
   it('131049 (marketing limit) → no retry, the next follow-up still goes out', async () => {
     metaRule = (name, at) =>
-      name === 'sg_nurture_prewebinar' && label(at).startsWith('Thu 05') ? metaError(131049) : null;
+      name === 'sg_nurture_postwebinar' && label(at).startsWith('Sat 07') ? metaError(131049) : null;
     await register('2026-11-02 10:00');
-    await runUntil('2026-11-09 12:00');
-    const tries = (tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_prewebinar');
+    await reply('ok', '2026-11-02 10:05'); // → Stage B (marketing)
+    await runUntil('2026-11-10 12:00');
+    const tries = (tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_postwebinar');
     // Refused at 11:00 → no retry (Meta spam fix); the run moves on.
     expect(tries.map((m) => `${label(new Date(String(m.created_at)))} ${m.kind}:${m.status}`)).toEqual([
-      'Thu 05 11:00 template:failed',
-      'Mon 09 11:00 template:sent',
+      'Wed 04 11:00 template:read',
+      'Sat 07 11:00 template:failed',
+      'Tue 10 11:00 template:sent',
     ]);
     expect(run().status).toBe('waiting');
   });
@@ -880,22 +887,27 @@ describe('Meta delivery failures never stop the nurture', () => {
   it('131049 is not retried later that day', async () => {
     let first = true;
     metaRule = (name) => {
-      if (name === 'sg_nurture_prewebinar' && first) {
+      if (name === 'sg_nurture_postwebinar' && first) {
         first = false;
         return metaError(131049);
       }
       return null;
     };
     await register('2026-11-02 10:00');
+    await reply('ok', '2026-11-02 10:05');
     await runUntil('2026-11-05 00:00');
-    expect(log().filter((l) => l.includes('prewebinar'))).toEqual([]);
+    // Refused Wed 04 11:00 → nothing more that day (next send is days later).
+    expect(log().filter((l) => l.includes('postwebinar'))).toEqual([]);
+    expect((tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_postwebinar')).toHaveLength(1);
   });
 
   it('template missing / not approved (132001) on every send → no retries, both attempted, still closed-lost', async () => {
     metaRule = (name) => (name.startsWith('sg_nurture_') ? metaError(132001) : null);
     await register('2026-11-02 10:00');
+    await reply('ok', '2026-11-02 10:05'); // → Stage B
     await runUntil('2026-11-25 00:00');
-    const attempts = (tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_prewebinar');
+    const attempts = (tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_postwebinar');
+    // Two refused in a row → the engagement rule closes the lead.
     expect(attempts).toHaveLength(2);
     expect(attempts.every((m) => m.kind === 'template' && m.status === 'failed' && !m.next_retry_at)).toBe(true);
     expect(hasTag('closed_lost')).toBe(true);
@@ -917,7 +929,8 @@ describe('Meta delivery failures never stop the nurture', () => {
     metaRule = (name) => (name === 'sg_webinar_session_reminder' || name === 'sg_webinar_followup' ? metaError(131026) : null);
     await register('2026-11-02 10:00');
     await runUntil('2026-11-25 00:00');
-    expect(templates('sg_nurture_prewebinar')).toHaveLength(2);
+    // Check-in at 7 AM + the Stage A check-in: both attempted, refused, run still closes normally.
+    expect((tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_webinar_followup')).toHaveLength(2);
     expect(hasTag('closed_lost')).toBe(true);
   });
 });
