@@ -163,13 +163,14 @@ const TEMPLATES: TemplatePayload[] = [
     header_content: 'Your Webinar Follow-up',
     body_text: [
       'Hi {{1}},',
-      'Thank you for registering for the Revibe webinar on {{2}}.',
+      'Thank you for registering for the Swapnil Gautam webinar on {{2}}.',
       'Please let us know how it went, so we can send you the right details:',
-      '1️⃣ I attended the webinar\n2️⃣ I missed it – please share the next session\n3️⃣ I have a question\n4️⃣ Please call me',
+      '1️⃣ I Ready to Join (Get a Payment Link) \n2️⃣ I want to see testimonials\n3️⃣ I missed it – please share the next session\n4️⃣ Please call me',
       'Reply with 1, 2, 3 or 4.',
-      '— Team Revibe',
+      '— Swapnil Gautam',
     ].join('\n\n'),
-    buttons: qr('I attended', 'I missed it', 'I have a question', 'Please call me'),
+    // Edited in WhatsApp Manager on 15 Dec 2026 (numbers now match the buttons).
+    buttons: qr('Ready to Join', 'Want to see testimonials', "Couldn't attend", 'Request a callback'),
     sample_values: { body: ['Priya', 'Mon, 30 Nov'] },
   },
   {
