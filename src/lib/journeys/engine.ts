@@ -138,7 +138,8 @@ interface RunContext extends Record<string, unknown> {
   trigger_data?: Record<string, unknown>;
   nodes?: Record<string, unknown>;
   vars?: Record<string, unknown>;
-  reply?: { text?: string; button?: string; at?: string } | null;
+  /** The last reply; `node` = the wait that took it (repeat-choice check). */
+  reply?: { text?: string; button?: string; at?: string; node?: string } | null;
   loops?: Record<string, LoopState>;
   loop_stack?: string[];
   wait_started_at?: string;
@@ -1108,7 +1109,8 @@ export function isMenuChoice(graph: JourneyGraph, wait: JourneyNode, text: strin
   // A question ("when will you call?") is for the AI, not a menu choice — unless it's just a number.
   if (t.includes('?') && !/^\d/.test(t)) return false;
   for (const c of switches.flatMap((sw) => (sw.config as NodeConfigs['switch']).cases)) {
-    const v = String(c.value ?? '').toLowerCase().trim();
+    // A menu keyed on its text version ("v2|1") matches the typed "1".
+    const v = String(c.value ?? '').toLowerCase().trim().replace(/^v\d+\|/, '');
     const label = String(c.label ?? '').toLowerCase().trim();
     if (!v) continue;
     if (c.op === 'regex') {
@@ -1156,6 +1158,14 @@ export async function resumeOnReply(
         if (!isMenuChoice(j.graph, node, reply.text ?? '')) continue;
       }
     }
+    // The same choice again moments later (typed "1", then the "Ready to
+    // Join" button): it was already answered — don't answer it twice.
+    const pre = await loadJourney(db, row.journey_id);
+    if (pre && isRepeatChoice(pre.graph, row.context as RunContext, reply, deps.now())) {
+      await logEvent(db, row, row.current_node_id ?? '', 'repeat_choice', `Reply "${(reply.button ?? reply.text ?? '').slice(0, 60)}" repeats the last choice — already answered`);
+      resumed++;
+      continue;
+    }
     // Claim atomically — the tick may be timing this one out right now.
     const { data: claimed } = await db
       .from('journey_enrollments')
@@ -1165,7 +1175,7 @@ export async function resumeOnReply(
       .eq('wait_kind', 'reply')
       .select('id');
     if (!claimed?.length) continue;
-    const journey = await loadJourney(db, row.journey_id);
+    const journey = pre ?? (await loadJourney(db, row.journey_id));
     if (!journey) continue;
     const context: RunContext = {
       ...(row.context as RunContext),
@@ -1173,6 +1183,7 @@ export async function resumeOnReply(
         text: reply.text ?? undefined,
         ...(reply.button ? { button: reply.button } : {}),
         at: deps.now().toISOString(),
+        ...(row.current_node_id ? { node: row.current_node_id } : {}),
       },
     };
     await advanceEnrollment(db, journey, { ...row, status: 'active', wait_kind: null, context }, deps, 'replied');
@@ -1413,6 +1424,27 @@ const LATE_TAP_COMPLETED_MS = 3 * 864e5;
 /** A late tap this soon after the last reply, picking the same option, is a duplicate. */
 const LATE_TAP_SAME_CHOICE_MS = 10 * 60_000;
 
+const REPEAT_CHOICE_MS = 3 * 60_000;
+
+/**
+ * Is this button tap the same choice as the run's last reply (taken by
+ * the wait `reply.node` under 3 minutes ago)? E.g. "1" typed, then the
+ * check-in's "Ready to Join" button — both pick the payment link.
+ */
+export function isRepeatChoice(graph: JourneyGraph, ctx: RunContext, reply: { text?: string | null; button?: string | null }, now: Date): boolean {
+  // Only a button tap: buttons belong to an earlier message (the check-in),
+  // while a typed number answers the menu the lead is looking at now.
+  if (!reply.button) return false;
+  const prev = ctx.reply;
+  if (!prev?.at || !prev.node || now.getTime() - Date.parse(prev.at) > REPEAT_CHOICE_MS) return false;
+  const wait = graph.nodes.find((n) => n.id === prev.node);
+  if (!wait || wait.type !== 'wait_for_reply') return false;
+  const scope = (text: string): ExprScope => ({ contact: {}, trigger: {}, nodes: (ctx.nodes ?? {}) as Record<string, unknown>, vars: (ctx.vars ?? {}) as Record<string, unknown>, reply: { text }, item: null, index: null, now: now.toISOString() });
+  const a = menuTarget(graph, wait, scope(prev.text ?? prev.button ?? ''));
+  const b = menuTarget(graph, wait, scope(reply.text ?? reply.button ?? ''));
+  return a !== null && a === b;
+}
+
 /** Where the menu after `wait` sends this reply: the first matching case's target, following "anything else" menus. */
 export function menuTarget(graph: JourneyGraph, wait: JourneyNode, scope: ExprScope): string | null {
   let id: string | undefined = wait.next.replied;
@@ -1468,7 +1500,8 @@ export async function resumeLateMenuTap(
   // the first already got its reply, so don't send it again.
   const prev = (row.context as RunContext).reply as { text?: string; button?: string; at?: string } | undefined;
   if (prev?.at && deps.now().getTime() - Date.parse(prev.at) < LATE_TAP_SAME_CHOICE_MS) {
-    const scope = (text: string): ExprScope => ({ contact: {}, trigger: {}, nodes: {}, vars: {}, reply: { text }, item: null, index: null, now: deps.now().toISOString() });
+    const ctx = row.context as RunContext;
+    const scope = (text: string): ExprScope => ({ contact: {}, trigger: {}, nodes: (ctx.nodes ?? {}) as Record<string, unknown>, vars: (ctx.vars ?? {}) as Record<string, unknown>, reply: { text }, item: null, index: null, now: deps.now().toISOString() });
     const a = menuTarget(journey.graph, target, scope(prev.text ?? prev.button ?? ''));
     const b = menuTarget(journey.graph, target, scope(reply.text ?? reply.button ?? ''));
     if (a && a === b) {
@@ -1487,7 +1520,7 @@ export async function resumeLateMenuTap(
   await logEvent(db, row, target.id, 'late_tap', `Menu tap "${(reply.button ?? reply.text ?? '').slice(0, 60)}" after the run had moved on`);
   const context: RunContext = {
     ...(row.context as RunContext),
-    reply: { text: reply.text ?? undefined, ...(reply.button ? { button: reply.button } : {}), at: deps.now().toISOString() },
+    reply: { text: reply.text ?? undefined, ...(reply.button ? { button: reply.button } : {}), at: deps.now().toISOString(), node: target.id },
   };
   await advanceEnrollment(db, journey, { ...row, status: 'active', wait_kind: null, current_node_id: target.id, context }, deps, 'replied');
   return 1;
