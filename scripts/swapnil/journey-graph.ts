@@ -402,12 +402,16 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('pay_n1_due', 'condition', 'Nudge 1 fits the window?', notNo('{{ nodes.pay_plan.n1_ok }}'), { yes: 'pay_n1_open', no: 'pay_n2_due' });
   add('pay_n1_open', 'condition', '24h window still open?', { kind: 'window_open' }, { yes: 'pay_nudge1', no: 'd_slot' });
   add('pay_nudge1', 'send_text', 'Payment nudge 1', {
+    // A reminder of the link already sent — not blocked by the once-per-engagement rule.
+    reminder: true,
     text: `Hi ${NAME}, just checking in 😊 Your spot in Revibe is still open.\n\nComplete your enrollment here:\n{{ vars.payment_link }}\n\nAny questions? Just reply here.\n\n— Swapnil Gautam`,
   }, { next: 'reply_pay2' });
   add('reply_pay2', 'wait_for_reply', 'Wait until nudge 2', { amount: 12, unit: 'hours', until: '{{ nodes.pay_plan.step2_iso }}' }, { replied: 'pay_reply', timeout: 'pay_n2_due' });
   add('pay_n2_due', 'condition', 'Nudge 2 fits the window?', notNo('{{ nodes.pay_plan.n2_ok }}'), { yes: 'pay_n2_open', no: 'd_slot' });
   add('pay_n2_open', 'condition', '24h window still open?', { kind: 'window_open' }, { yes: 'pay_nudge2', no: 'd_slot' });
   add('pay_nudge2', 'send_text', 'Payment nudge 2', {
+    // A reminder of the link already sent — not blocked by the once-per-engagement rule.
+    reminder: true,
     text: `Hi ${NAME}, your payment link is still active:\n{{ vars.payment_link }}\n\nIf something is holding you back — instalments, what's included, start date — reply and I'll sort it personally.\n\n— Swapnil Gautam`,
   }, { next: 'reply_pay3' });
   add('reply_pay3', 'wait_for_reply', 'Wait until 24h after the link', { amount: 5, unit: 'hours', until: '{{ nodes.pay_plan.end_iso }}' }, { replied: 'pay_reply', timeout: 'd_slot' });

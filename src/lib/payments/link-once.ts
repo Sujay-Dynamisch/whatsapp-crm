@@ -3,6 +3,8 @@
 //
 // Automatic sends only: a step marked `on_request` (the customer just
 // tapped "Join" / asked for the link) always goes out and is recorded.
+// A step marked `reminder` (the payment nudges) repeats the link already
+// sent and is never blocked.
 //
 // A journey send step that uses {{ vars.payment_link }} is a payment-link
 // send. Before the provider is called we reserve payment_link_state for
@@ -33,6 +35,8 @@ export async function claimPaymentLink(
   args: { accountId: string; contactId: string; journeyId: string | null; nodeId: string; config: unknown }
 ): Promise<LinkClaim | null> {
   if (!referencesPaymentLink(args.config)) return null;
+  // A reminder of the link already sent (payment nudges): send as is.
+  if ((args.config as { reminder?: unknown } | null)?.reminder === true) return null;
   if (!(await accountHasFeature(db, args.accountId, 'caller_management'))) return null;
 
   const { data: eng } = await db

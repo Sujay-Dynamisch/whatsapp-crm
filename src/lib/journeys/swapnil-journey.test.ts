@@ -47,8 +47,15 @@ function fakeDb(): SupabaseClient {
       let returning = false;
       let limitN = Infinity;
       let offsetN = 0;
+      let ignoreDup = false;
 
       const run = () => {
+        if (op === 'insert' && table === 'payment_link_state') {
+          // Unique (account_id, idem_key), like the real table.
+          const fresh = inserted.filter((r) => !rows.some((x) => x.account_id === r.account_id && x.idem_key === r.idem_key));
+          if (fresh.length < inserted.length && !ignoreDup) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+          inserted = fresh;
+        }
         if (op === 'insert') {
           for (const r of inserted) {
             if (
@@ -90,6 +97,7 @@ function fakeDb(): SupabaseClient {
           return b;
         },
         insert: (r: Row | Row[]) => ((op = 'insert'), (inserted = Array.isArray(r) ? r : [r]), b),
+        upsert: (r: Row | Row[], o?: { ignoreDuplicates?: boolean }) => ((op = 'insert'), (ignoreDup = Boolean(o?.ignoreDuplicates)), (inserted = Array.isArray(r) ? r : [r]), b),
         update: (p: Row) => ((op = 'update'), (patch = p), b),
         delete: () => ((op = 'delete'), b),
         eq: (c: string, v: unknown) => (preds.push((r) => readPath(r, c) === v), b),
@@ -721,6 +729,20 @@ describe('payment link → nudges → Stage D', () => {
       'Wed 04 09:00 text:Hi Asha, your payment link is still active:',
       'Wed 04 11:00 sg_testimonial_reprompt',
     ]);
+  });
+
+  it('caller management ON (live setting): the link goes once, both nudges still go out (15 Dec bug)', async () => {
+    features.off.delete('caller_management');
+    await register('2026-11-02 10:00');
+    await reply('I attended', '2026-11-03 10:00');
+    await reply('1'); // Ready to Join
+    await runUntil('2026-11-05 00:00');
+    expect(log(5)).toEqual([
+      'Tue 03 16:00 text:Hi Asha, just checking in 😊 Your spot in Revibe is still open.',
+      'Wed 04 09:00 text:Hi Asha, your payment link is still active:',
+      'Wed 04 11:00 sg_testimonial_reprompt',
+    ]);
+    expect(sent.filter((m) => m.text?.includes('Great decision'))).toHaveLength(1);
   });
 
   it('nudges never go out at night or after the 24h window, whenever the lead taps Join', async () => {

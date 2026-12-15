@@ -228,7 +228,12 @@ export interface NodeConfigs {
   send_template: { template_name: string; language?: string; params?: string[]; retry_until?: string };
   /** on_request: sent because the customer asked (e.g. "Join") — never
    *  blocked by the once-per-engagement payment-link rule (087). */
-  send_text: { text: string; on_request?: boolean };
+  send_text: {
+    text: string;
+    on_request?: boolean;
+    /** reminder: repeats a payment link already sent (payment nudges) — not a new link send, never blocked by the once-per-engagement rule. */
+    reminder?: boolean;
+  };
   send_media: { media_type: 'image' | 'video' | 'document'; url: string; caption?: string; filename?: string };
   send_buttons: { text: string; header?: string; footer?: string; buttons: { title: string }[] };
   add_tag: { tag_id: string };
