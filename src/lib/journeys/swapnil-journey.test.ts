@@ -512,7 +512,7 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
 
   it('chose 3 (attend again), then went quiet → next session, then Stage C (sg_nurture_coldlead)', async () => {
     await register('2026-11-02 10:00');
-    await reply('2', '2026-11-03 09:00'); // I missed it
+    await reply('3', '2026-11-03 09:00'); // 3 I missed it (new check-in text)
     expect(log().at(-1)).toBe('Tue 03 09:00 sg_webinar_session_rebooked');
     expect(templates('sg_webinar_session_rebooked')[0].params?.slice(1, 3)).toEqual(['Tue, 3 Nov 2026', '8:00 PM IST']);
     await runUntil('2026-11-30 00:00');
@@ -542,7 +542,7 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
     expect(sent.length).toBe(before); // no payment link, no FAQ menu — the AI answers these
     expect(run()).toMatchObject({ status: 'waiting', current_node_id: 'reply_checkin' });
     // A real menu choice still works afterwards.
-    await reply('2'); // I missed it
+    await reply('3'); // 3 I missed it (new check-in text)
     expect(log().at(-1)).toBe('Tue 03 09:00 sg_webinar_session_rebooked');
   });
 
@@ -1495,12 +1495,107 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     expect(sent.slice(before).some((m) => m.text?.includes('Great decision'))).toBe(true);
   });
 
-  it('“2” typed then “Couldn’t attend” tapped (same choice) → the next-session message goes once', async () => {
+  it('“3” typed then “Couldn’t attend” tapped (same choice) → the next-session message goes once', async () => {
     await register('2026-11-02 10:00');
-    await reply('2', '2026-11-03 10:00');
+    await reply('3', '2026-11-03 10:00');
     expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
     await tap('Couldn’t attend');
     expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+  });
+
+  // New check-in text (15 Dec 2026): 1 Ready to Join · 2 Testimonials · 3 Missed it · 4 Call me.
+  const texts = () => sent.map((m) => m.text ?? '');
+  const count = (needle: string) => texts().filter((t) => t.includes(needle)).length;
+  const PAY = 'Great decision', TESTI = 'Results may vary', CALL = 'My team will call you';
+  const rebooked = () => templates('sg_webinar_session_rebooked').length;
+
+  it.each([
+    ['1', () => count(PAY)],
+    ['2', () => count(TESTI)],
+    ['3', rebooked],
+    ['4', () => count(CALL)],
+  ])('check-in: typed “%s” → its option', async (num, got) => {
+    await register('2026-11-02 10:00');
+    await reply(num, '2026-11-03 10:00');
+    expect(got()).toBe(1);
+  });
+
+  it.each([
+    ['1', 'Ready to Join', () => count(PAY)],
+    ['2', 'Want to see testimonials', () => count(TESTI)],
+    ['3', 'Couldn’t attend', rebooked],
+    ['4', 'Request a callback', () => count(CALL)],
+  ])('check-in: typed “%s” + button “%s” (same choice) → answered once', async (num, button, got) => {
+    await register('2026-11-02 10:00');
+    await reply(num, '2026-11-03 10:00');
+    await tap(button);
+    expect(got()).toBe(1);
+  });
+
+  it('check-in: button first, then the same number → answered once', async () => {
+    await register('2026-11-02 10:00');
+    await tap('Want to see testimonials', '2026-11-03 10:00');
+    await reply('2');
+    expect(count(TESTI)).toBe(1);
+  });
+
+  it('check-in: typed “1” + button “Want to see testimonials” (different) → both answered', async () => {
+    await register('2026-11-02 10:00');
+    await reply('1', '2026-11-03 10:00');
+    await tap('Want to see testimonials');
+    expect(count(PAY)).toBe(1);
+    expect(count(TESTI)).toBe(1);
+  });
+
+  it('check-in: typed “2” + button “Couldn’t attend” (different) → testimonials and the next session', async () => {
+    await register('2026-11-02 10:00');
+    await reply('2', '2026-11-03 10:00');
+    await tap('Couldn’t attend');
+    expect(count(TESTI)).toBe(1);
+    expect(rebooked()).toBe(1);
+  });
+
+  it('Stage A check-in uses the new numbers too (“1” → payment link)', async () => {
+    await register('2026-11-02 10:00');
+    await runUntil('2026-11-05 12:00'); // Stage A check-in sent Thu 05 11:00
+    await reply('1');
+    expect(count(PAY)).toBe(1);
+  });
+
+  it('a lead who got the OLD check-in text keeps the old numbers (“2” → next session)', async () => {
+    await register('2026-11-02 10:00');
+    await runUntil('2026-11-03 08:00');
+    delete ((run().context as Row).vars as Row).checkin_menu; // sent before the text changed
+    await reply('2');
+    expect(rebooked()).toBe(1);
+    expect(count(TESTI)).toBe(0);
+  });
+
+  it('OLD text: button “Ready to Join” then typed “2” (I missed it) → link once + next session (15 Dec bug)', async () => {
+    await register('2026-11-02 10:00');
+    await runUntil('2026-11-03 08:00');
+    delete ((run().context as Row).vars as Row).checkin_menu; // got the old check-in text
+    await tap('Ready to Join', '2026-11-03 09:44');
+    await reply('2', '2026-11-03 09:44');
+    expect(count(PAY)).toBe(1);
+    expect(rebooked()).toBe(1);
+  });
+
+  it('NEW text: button “Ready to Join” then typed “3” (missed) → link once + next session', async () => {
+    await register('2026-11-02 10:00');
+    await tap('Ready to Join', '2026-11-03 09:44');
+    await reply('3', '2026-11-03 09:44');
+    expect(count(PAY)).toBe(1);
+    expect(rebooked()).toBe(1);
+  });
+
+  it('a check-in number typed long after the last answer is not a late answer (AI handles it)', async () => {
+    await register('2026-11-02 10:00');
+    await tap('Ready to Join', '2026-11-03 09:44');
+    const before = sent.length;
+    await reply('3', '2026-11-03 10:30');
+    expect(rebooked()).toBe(0);
+    expect(sent.length).toBe(before);
   });
 
   it('a late tap never revives a paid / closed lead', async () => {
