@@ -5,7 +5,7 @@
 //
 // Timing rules (all IST):
 //   * Msg 1 goes out the moment the lead registers, any time of day.
-//   * Webinar 8 PM Mon–Sat / 3 PM Sunday; cutoff 2 PM / 10 AM.
+//   * Webinar 8 PM Mon–Sat / 3 PM Sunday; cutoff 2 PM / 12 PM.
 //     One reminder ("starting in 1 hour") at 7 PM / 2 PM, check-in 7 AM
 //     next day. (The 2 PM / 11 AM reminder was removed in Dec 2026 to save cost.)
 //   * Replies to the lead's own message go out at once.
@@ -61,7 +61,7 @@ const NOW = Date.parse($input.now || '') || Date.now();`;
 // Webinar slot from the contact's IST "added" time (contacts.created_at_ist,
 // migration 055), per the lifecycle flow's cutoff rules:
 //   Mon–Sat: before 2:00 PM → today's 8:00 PM webinar, else next day's.
-//   Sunday:  before 10:00 AM → today's 3:00 PM webinar, else next day's.
+//   Sunday:  before 12:00 PM → today's 3:00 PM webinar, else next day's.
 //   ("weekend" timings = Sunday only; Saturday is 8 PM since Dec 2026.)
 //   One reminder, 1 hour before (7 PM weekday / 2 PM Sunday);
 //   check-in at 7 AM the day after the webinar.
@@ -83,7 +83,7 @@ const dateText = (ms) => { const d = new Date(ms); return DAYS[d.getUTCDay()] + 
 const timeText = (ms) => { const d = new Date(ms); const h = d.getUTCHours(), m = d.getUTCMinutes(); return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' AM' : ' PM') + ' IST'; };
 const mainLink = (vars && vars.webinar_link) || '';
 // Webinar Schedule page (migration 097). Rules (weekday cut-off 2 PM,
-// weekend 10 AM — from the page's timing rules):
+// Sunday 12 PM — from the page's timing rules):
 //   1/2. the first session whose cut-off hasn't passed;
 //   3.   none → today's session if it is still 30+ min away;
 //   4.   none → QUEUED: no message; the journey re-checks every 15 min and
@@ -141,7 +141,7 @@ for (let i = 0; i < 8; i++) {
   weekend = new Date(day).getUTCDay() === 0; // Sunday 3 PM; Mon–Sat 8 PM
   start = day + (weekend ? 15 : 20) * H;
   msg3 = day + (weekend ? 14 : 19) * H;
-  if (i > 0 || base < day + (weekend ? 10 : 14) * H) break; // before today's cutoff, or the next day
+  if (i > 0 || base < day + (weekend ? 12 : 14) * H) break; // before today's cutoff, or the next day
   day += DAY;
 }
 return {
@@ -539,28 +539,36 @@ return { route: 'nurture' };`,
 
   // ---------- Nurture (11 AM IST, Meta-quality limits) → CLOSED-LOST ----------
   //   x_slot → x_wait (until the slot; a reply leaves the nurture)
-  //     → loop_x: each → [a_next] → x_send → x_slot …   done → closed_lost
+  //     → x_final? yes → loop_x (done) → closed_lost
+  //     → x_engaged → x_rested → [a_next] → loop_x: each → x_send → x_slot …
   // Meta quality rules for every nurture send (Marketing):
   //   * `${key}_engaged`: the last 2 marketing messages since the lead's
   //     last reply were refused or never read → stop and close the lead.
   //   * `${key}_rested`: a marketing message reached them in the last 48h
   //     → skip today's send (at most 1 per person per 48h).
-  const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 3, everyDays = 3, firstH = 0) => {
+  // The checks run BEFORE the loop counts a send, so a skipped day (rested,
+  // or no session scheduled yet) never uses up one of the stage's sends.
+  const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 3, everyDays = 3, firstH = 0, utility = false) => {
     add(`${key}_slot`, 'code', `Stage ${key.toUpperCase()}: next 11 AM slot`, { code: nurtureSlotCode(key, everyDays, firstH) }, { success: `${key}_wait`, error: `${key}_wait` });
     add(`${key}_wait`, 'wait_for_reply', `Stage ${key.toUpperCase()}: wait for 11 AM (or a reply)`,
-      { amount: 2, unit: 'days', until: `{{ nodes.${key}_slot.at }}` }, { replied: onReply, timeout: `loop_${key}` });
-    add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: sends }, { each: `${key}_engaged`, done: 'tag_lost' });
-    add(`${key}_engaged`, 'condition', 'Still reading our messages?', { kind: 'marketing_engaged', templates: MARKETING_TEMPLATES, limit: 2 }, { yes: `${key}_rested`, no: 'tag_lost' });
-    add(`${key}_rested`, 'condition', 'No marketing in the last 48h?', { kind: 'marketing_rested', templates: MARKETING_TEMPLATES, hours: 48 }, { yes: pre ?? `${key}_send`, no: `${key}_slot` });
+      { amount: 2, unit: 'days', until: `{{ nodes.${key}_slot.at }}` }, { replied: onReply, timeout: `${key}_final` });
+    // A Utility stage skips the marketing checks (not counted by Meta's marketing cap).
+    add(`${key}_final`, 'condition', 'All sends done?', isYes(`{{ nodes.${key}_slot.final }}`), { yes: `loop_${key}`, no: utility ? (pre ?? `loop_${key}`) : `${key}_engaged` });
+    if (!utility) add(`${key}_engaged`, 'condition', 'Still reading our messages?', { kind: 'marketing_engaged', templates: MARKETING_TEMPLATES, limit: 2 }, { yes: `${key}_rested`, no: 'tag_lost' });
+    if (!utility) add(`${key}_rested`, 'condition', 'No marketing in the last 48h?', { kind: 'marketing_rested', templates: MARKETING_TEMPLATES, hours: 48 }, { yes: pre ?? `loop_${key}`, no: `${key}_slot` });
     // No session scheduled yet → skip today's nurture send (never advertise a session that doesn't exist).
     if (pre) {
       add(pre, 'code', 'Next webinar (IST)', { code: scheduleCode(true) }, { success: `${pre}_q` });
-      add(`${pre}_q`, 'condition', 'Next session scheduled?', isYes(`{{ nodes.${pre}.queued }}`), { yes: `${key}_slot`, no: `${key}_send` });
+      add(`${pre}_q`, 'condition', 'Next session scheduled?', isYes(`{{ nodes.${pre}.queued }}`), { yes: `${key}_slot`, no: `loop_${key}` });
     }
+    add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: sends }, { each: `${key}_send`, done: 'tag_lost' });
     add(`${key}_send`, 'send_template', template, tpl(template, params, `{{ nodes.${key}_slot.retry_until }}`), { next: `${key}_slot` });
   };
-  stage('a', 'pre-webinar dropout', 'sg_nurture_prewebinar',
-    [NAME, '{{ nodes.a_next.date_text }}', '{{ nodes.a_next.time_text }}', '{{ nodes.a_next.link }}'], 'mark_menu', 'a_next', 2, 4, 24);
+  // Stage A (never replied): no marketing. One more Utility check-in about
+  // their own registration (same 4 options) at the next 11 AM ≥24h after
+  // the first; a reply goes to the check-in menu ("Couldn't attend" →
+  // next session, as requested). No reply → closed as lost.
+  stage('a', 'pre-webinar dropout', CHECKIN_TEMPLATE, [NAME, S('date_text')], 'mark_checkin', undefined, 1, 4, 24, true);
   stage('b', 'post check-in cold', 'sg_nurture_postwebinar', [NAME], 'mark_menu');
   stage('c', 'conversion menu cold', 'sg_nurture_coldlead', [NAME], 'mark_menu');
   // Testimonial Nurture (was Payment Nurture): no link in the nurture

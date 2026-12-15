@@ -153,6 +153,21 @@ export async function POST(request: Request) {
       )
     }
 
+    // WhatsApp's 24-hour rule: anything but an approved template needs the
+    // customer to have messaged in the last 24h (Meta error 131047). Checked
+    // here so a closed window is a clear "use a template" instead of a
+    // failed message — e.g. a confirmation text pasted to leads who never
+    // wrote to us (14 Dec 2026).
+    if (message_type !== 'template' && !(await windowOpen(supabase, conversationId))) {
+      return NextResponse.json(
+        {
+          error: 'More than 24 hours since their last message (or they never wrote to us) — only an approved template can be sent.',
+          code: 'window_closed',
+        },
+        { status: 409 }
+      )
+    }
+
     // Delegate to the shared send core (validates, sends to Meta with
     // phone-variant retry, persists, pauses active flow runs). Its
     // `SendMessageError` carries a machine code + HTTP status; the
@@ -225,6 +240,29 @@ export async function POST(request: Request) {
 }
 
 type SendSupabase = Awaited<ReturnType<typeof createClient>>
+
+const WINDOW_MS = 24 * 3600_000
+
+/** Did the customer message us in the last 24 hours? */
+async function windowOpen(supabase: SendSupabase, conversationId: string): Promise<boolean> {
+  const since = new Date(Date.now() - WINDOW_MS).toISOString()
+  const { data: conv } = await supabase
+    .from('conversations')
+    .select('last_customer_message_at')
+    .eq('id', conversationId)
+    .maybeSingle()
+  const last = Date.parse(String((conv as { last_customer_message_at?: string | null } | null)?.last_customer_message_at ?? ''))
+  if (Number.isFinite(last) && last >= Date.now() - WINDOW_MS) return true
+  // Fallback when the column lags: any customer message in the window.
+  const { data: recent } = await supabase
+    .from('messages')
+    .select('id')
+    .eq('conversation_id', conversationId)
+    .eq('sender_type', 'customer')
+    .gte('created_at', since)
+    .limit(1)
+  return Boolean(recent?.length)
+}
 
 /**
  * Return the contact's conversation id in this account, creating one if

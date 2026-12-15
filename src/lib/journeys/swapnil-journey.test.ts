@@ -339,7 +339,6 @@ describe('graph', () => {
       sg_webinar_session_changed: 4,
       // Also the Stage D (Testimonial Nurture) template since 087.
       sg_testimonial_reprompt: 1,
-      sg_nurture_prewebinar: 4,
       sg_nurture_postwebinar: 1,
       sg_nurture_coldlead: 1,
       // Not in the PDF: the "we tried calling you" follow-up (migration 059).
@@ -363,7 +362,7 @@ describe('graph', () => {
 // ============================================================
 // Registration → Msg 1–3 → check-in, per cutoff rule
 // ============================================================
-describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 10 AM)', () => {
+describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 12 PM)', () => {
   const firstFour = async (when: string, until: string) => {
     await register(when);
     await runUntil(until);
@@ -427,15 +426,15 @@ describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 10 AM)', () => 
     expect(sent[1].params?.[1]).toBe('starting in 1 hour');
   });
 
-  it('Sunday before 10 AM → same-day 3 PM webinar', async () => {
-    expect(await firstFour('2026-11-08 09:00', '2026-11-09 08:00')).toEqual([
-      'Sun 08 09:00 sg_registration_confirmed',
+  it('Sunday before 12 PM → same-day 3 PM webinar', async () => {
+    expect(await firstFour('2026-11-08 11:00', '2026-11-09 08:00')).toEqual([
+      'Sun 08 11:00 sg_registration_confirmed',
       'Sun 08 14:00 sg_webinar_session_reminder',
       'Mon 09 07:00 sg_webinar_followup',
     ]);
   });
 
-  it('Sunday after 10 AM → Monday’s 8 PM webinar with weekday timings', async () => {
+  it('Sunday from 12 PM → Monday’s 8 PM webinar with weekday timings', async () => {
     expect(await firstFour('2026-11-08 12:00', '2026-11-10 08:00')).toEqual([
       'Sun 08 12:00 sg_registration_confirmed',
       'Mon 09 19:00 sg_webinar_session_reminder',
@@ -456,27 +455,33 @@ describe('registration schedule (cutoffs: Mon–Sat 2 PM, Sunday 10 AM)', () => 
 describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → CLOSED-LOST on day 15', () => {
   const NURTURE_DATES_FROM_FRI_06 = ['Fri 06', 'Sun 08', 'Tue 10', 'Thu 12', 'Sat 14', 'Mon 16', 'Wed 18', 'Fri 20'];
 
-  it('never replied → no re-invite, Stage A (sg_nurture_prewebinar) × 2, then closed_lost (Meta spam fix)', async () => {
+  it('never replied → Stage A is one Utility check-in (no marketing), then closed_lost', async () => {
     await register('2026-11-02 10:00');
     await runUntil('2026-11-25 00:00');
     expect(log()).toEqual([
       'Mon 02 10:00 sg_registration_confirmed',
       'Mon 02 19:00 sg_webinar_session_reminder',
       'Tue 03 07:00 sg_webinar_followup',
-      // No reply at all → no automatic re-invite; two follow-ups only (day 3 and day 7).
-      'Thu 05 11:00 sg_nurture_prewebinar',
-      'Mon 09 11:00 sg_nurture_prewebinar',
+      // No reply at all → one more Utility check-in about their registration; no marketing.
+      'Thu 05 11:00 sg_webinar_followup',
     ]);
     expect(templates('sg_webinar_session_rebooked')).toHaveLength(0);
-    // Stage A invites to the next upcoming webinar (11 AM weekday → that night).
-    expect(templates('sg_nurture_prewebinar')[0].params).toEqual(['Asha', 'Thu, 5 Nov 2026', '8:00 PM IST', LINKS.webinar]);
-    expect(templates('sg_nurture_prewebinar')[1].params?.slice(1, 3)).toEqual(['Mon, 9 Nov 2026', '8:00 PM IST']);
+    expect(templates('sg_nurture_prewebinar')).toHaveLength(0);
+    expect(templates('sg_webinar_followup')[1].params).toEqual(templates('sg_webinar_followup')[0].params);
     expect(hasTag('closed_lost')).toBe(true);
     expect(run()).toMatchObject({ status: 'completed', current_node_id: 'end' });
     const lost = tables.journey_events.filter((e) => e.node_id === 'tag_lost' && e.event === 'entered');
     expect(lost).toHaveLength(1);
-    // Closed-lost the day after the last follow-up.
-    expect(label(new Date(String(run().completed_at)))).toBe('Tue 10 11:00');
+    // Closed-lost the day after the Stage A check-in.
+    expect(label(new Date(String(run().completed_at)))).toBe('Fri 06 11:00');
+  });
+
+  it('Stage A check-in answered "Couldn’t attend" → the next session, as requested', async () => {
+    await register('2026-11-02 10:00');
+    await runUntil('2026-11-05 12:00');
+    await tap('Couldn’t attend');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+    expect(hasTag('closed_lost')).toBe(false);
   });
 
   it('replied once, then went quiet → NO automatic re-invite (only on request), straight to their follow-ups', async () => {
@@ -814,7 +819,7 @@ describe('payment link → nudges → Stage D', () => {
 describe('STOP / kill switch', () => {
   it('STOP during nurture → opted out at once, nothing more', async () => {
     await register('2026-11-02 10:00');
-    await runUntil('2026-11-07 00:00');
+    await runUntil('2026-11-05 12:00');
     await reply('STOP');
     expect(run()).toMatchObject({ status: 'exited', last_error: 'Contact opted out (STOP)' });
     const count = sent.length;
@@ -865,14 +870,16 @@ describe('Meta delivery failures never stop the nurture', () => {
 
   it('131049 (marketing limit) → no retry, the next follow-up still goes out', async () => {
     metaRule = (name, at) =>
-      name === 'sg_nurture_prewebinar' && label(at).startsWith('Thu 05') ? metaError(131049) : null;
+      name === 'sg_nurture_postwebinar' && label(at).startsWith('Sat 07') ? metaError(131049) : null;
     await register('2026-11-02 10:00');
-    await runUntil('2026-11-09 12:00');
-    const tries = (tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_prewebinar');
+    await reply('ok', '2026-11-02 10:05'); // → Stage B (marketing)
+    await runUntil('2026-11-10 12:00');
+    const tries = (tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_postwebinar');
     // Refused at 11:00 → no retry (Meta spam fix); the run moves on.
     expect(tries.map((m) => `${label(new Date(String(m.created_at)))} ${m.kind}:${m.status}`)).toEqual([
-      'Thu 05 11:00 template:failed',
-      'Mon 09 11:00 template:sent',
+      'Wed 04 11:00 template:read',
+      'Sat 07 11:00 template:failed',
+      'Tue 10 11:00 template:sent',
     ]);
     expect(run().status).toBe('waiting');
   });
@@ -880,22 +887,27 @@ describe('Meta delivery failures never stop the nurture', () => {
   it('131049 is not retried later that day', async () => {
     let first = true;
     metaRule = (name) => {
-      if (name === 'sg_nurture_prewebinar' && first) {
+      if (name === 'sg_nurture_postwebinar' && first) {
         first = false;
         return metaError(131049);
       }
       return null;
     };
     await register('2026-11-02 10:00');
+    await reply('ok', '2026-11-02 10:05');
     await runUntil('2026-11-05 00:00');
-    expect(log().filter((l) => l.includes('prewebinar'))).toEqual([]);
+    // Refused Wed 04 11:00 → nothing more that day (next send is days later).
+    expect(log().filter((l) => l.includes('postwebinar'))).toEqual([]);
+    expect((tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_postwebinar')).toHaveLength(1);
   });
 
   it('template missing / not approved (132001) on every send → no retries, both attempted, still closed-lost', async () => {
     metaRule = (name) => (name.startsWith('sg_nurture_') ? metaError(132001) : null);
     await register('2026-11-02 10:00');
+    await reply('ok', '2026-11-02 10:05'); // → Stage B
     await runUntil('2026-11-25 00:00');
-    const attempts = (tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_prewebinar');
+    const attempts = (tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_nurture_postwebinar');
+    // Two refused in a row → the engagement rule closes the lead.
     expect(attempts).toHaveLength(2);
     expect(attempts.every((m) => m.kind === 'template' && m.status === 'failed' && !m.next_retry_at)).toBe(true);
     expect(hasTag('closed_lost')).toBe(true);
@@ -917,7 +929,8 @@ describe('Meta delivery failures never stop the nurture', () => {
     metaRule = (name) => (name === 'sg_webinar_session_reminder' || name === 'sg_webinar_followup' ? metaError(131026) : null);
     await register('2026-11-02 10:00');
     await runUntil('2026-11-25 00:00');
-    expect(templates('sg_nurture_prewebinar')).toHaveLength(2);
+    // Check-in at 7 AM + the Stage A check-in: both attempted, refused, run still closes normally.
+    expect((tables.journey_messages ?? []).filter((m) => m.template_name === 'sg_webinar_followup')).toHaveLength(2);
     expect(hasTag('closed_lost')).toBe(true);
   });
 });
@@ -1167,6 +1180,18 @@ describe('callback follow-ups', () => {
     expect(run()).toMatchObject({ status: 'waiting', current_node_id: expect.stringMatching(/^[cd]_wait$/) }); // still nurtured
   });
 
+  it('“Back to nurture” before the webinar → still gets the 1-hour reminder and the check-in (booking kept)', async () => {
+    await register('2026-11-02 10:00'); // Mon 8 PM webinar
+    await runUntil('2026-11-02 11:00');
+    expect(await startFollowUp(db(), { accountId: 'acct', contactId: 'c1', kind: 'return' }, deps)).toMatchObject({ started: true });
+    expect(run()).toMatchObject({ status: 'waiting', current_node_id: 'wait_msg3' });
+    await runUntil('2026-11-03 08:00');
+    expect(log().filter((l) => /reminder|followup/.test(l))).toEqual([
+      'Mon 02 19:00 sg_webinar_session_reminder',
+      'Tue 03 07:00 sg_webinar_followup',
+    ]);
+  });
+
   it('… lead taps “Not now” → asked for a better time, then Stage C nurture at 11 AM, closed-lost on day 15', async () => {
     await askForCallback();
     await noAnswerAndMessage('2026-11-03 12:00');
@@ -1176,8 +1201,9 @@ describe('callback follow-ups', () => {
     expect(await dispatchJourneyInbound(db(), { accountId: 'acct', contactId: 'c1', text: 'tomorrow 5 pm' }, deps)).toBe(false);
     await runUntil('2026-11-25 00:00');
     expect(log().filter((l) => l.includes('coldlead'))).toEqual(
-      // back in nurture after "Not now": the next send waits 48h after Tuesday's (1 marketing / 48h)
-      ['Tue 03', 'Thu 05', 'Sun 08'].map((d) => `${d} 11:00 sg_nurture_coldlead`)
+      // back in nurture after "Not now": the next send waits 48h after Tuesday's (1 marketing / 48h);
+      // that skipped Wednesday doesn't use up a send, so the stage still sends 3 (every 3rd day)
+      ['Tue 03', 'Thu 05', 'Sun 08', 'Wed 11'].map((d) => `${d} 11:00 sg_nurture_coldlead`)
     );
     expect(hasTag('closed_lost')).toBe(true);
   });
@@ -1211,6 +1237,7 @@ describe('callback follow-ups', () => {
     await askForCallback();
     await noAnswerAndMessage('2026-11-03 12:00');
     expect(await noAnswer('2026-11-04 12:00')).toMatchObject({ action: 'none', count: 2 });
+    const attempt = request().handled_at;
     expect(request()).toMatchObject({ status: 'no_answer' });
     expect(hasTag('callback_requested')).toBe(true);
     await runUntil('2026-11-07 12:00');
@@ -1218,6 +1245,10 @@ describe('callback follow-ups', () => {
     expect(request().status).toBe('no_answer'); // still in Waiting for the team
     expect(templates('sg_nurture_coldlead').length).toBeGreaterThan(0); // and still nurtured meanwhile
     expect(tables.notifications.filter((n) => n.type === 'callback_returned')).toHaveLength(0);
+    // …but admins are told it has had no answer for 48h — once, not every minute.
+    await runCallbackFollowUps(db(), deps);
+    expect(tables.notifications.filter((n) => n.type === 'callback_overdue')).toHaveLength(1);
+    expect(request().handled_at).toBe(attempt); // the caller's last attempt is kept
   });
 
   it('2nd “No answer” (automatic return on) → request closed, tag removed, owner told, lead back in Stage C', async () => {
@@ -1462,6 +1493,14 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     const before = sent.length;
     await tap('Ready to Join');
     expect(sent.slice(before).some((m) => m.text?.includes('Great decision'))).toBe(true);
+  });
+
+  it('“2” typed then “Couldn’t attend” tapped (same choice) → the next-session message goes once', async () => {
+    await register('2026-11-02 10:00');
+    await reply('2', '2026-11-03 10:00');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+    await tap('Couldn’t attend');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
   });
 
   it('a late tap never revives a paid / closed lead', async () => {

@@ -98,7 +98,7 @@ function makeSupabaseMock() {
 
     const b: Record<string, unknown> = {}
     const chain = () => b
-    for (const m of ['select', 'eq', 'in', 'order', 'limit', 'update', 'delete']) {
+    for (const m of ['select', 'eq', 'in', 'gte', 'order', 'limit', 'update', 'delete']) {
       b[m] = vi.fn(chain)
     }
     b.insert = vi.fn((payload: Record<string, unknown>) => {
@@ -162,12 +162,13 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
   isLegacyFormat: vi.fn(() => false),
 }))
 
-const { sendTemplateMessage } = vi.hoisted(() => ({
+const { sendTemplateMessage, sendTextMessage } = vi.hoisted(() => ({
   sendTemplateMessage: vi.fn(async () => ({ messageId: 'wamid-1' })),
+  sendTextMessage: vi.fn(async () => ({ messageId: 'wamid-2' })),
 }))
 vi.mock('@/lib/whatsapp/meta-api', () => ({
   sendTemplateMessage,
-  sendTextMessage: vi.fn(),
+  sendTextMessage,
   sendMediaMessage: vi.fn(),
 }))
 
@@ -340,5 +341,55 @@ describe('POST /api/whatsapp/send — role enforcement', () => {
 
     expect(res.status).toBe(200)
     expect(sendTemplateMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('POST /api/whatsapp/send — 24-hour window (Meta 131047)', () => {
+  const conv = (lastCustomer: string | null) => ({
+    id: 'conv-1',
+    account_id: 'acct-1',
+    contact_id: 'contact-1',
+    contact: CONTACT,
+    last_customer_message_at: lastCustomer,
+  })
+  const postText = () =>
+    POST(
+      new Request('http://localhost/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversation_id: 'conv-1', message_type: 'text', content_text: 'Hi' }),
+      }),
+    )
+
+  beforeEach(() => {
+    messageInserts.length = 0
+    createdConversation = null
+    conversationCreatedConcurrently = null
+    contactRow = CONTACT
+    callerRole = 'admin'
+    supabaseMock = makeSupabaseMock()
+    sendTextMessage.mockClear()
+  })
+
+  it('refuses free text to a lead who never wrote to us — nothing reaches Meta', async () => {
+    existingConversation = conv(null)
+    const res = await postText()
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('window_closed')
+    expect(sendTextMessage).not.toHaveBeenCalled()
+    expect(messageInserts).toHaveLength(0)
+  })
+
+  it('refuses free text more than 24h after their last message', async () => {
+    existingConversation = conv(new Date(Date.now() - 25 * 3600_000).toISOString())
+    expect((await postText()).status).toBe(409)
+    expect(sendTextMessage).not.toHaveBeenCalled()
+  })
+
+  it('sends free text inside the 24h window', async () => {
+    existingConversation = conv(new Date(Date.now() - 2 * 3600_000).toISOString())
+    const res = await postText()
+    expect(res.status).toBe(200)
+    expect(sendTextMessage).toHaveBeenCalledTimes(1)
   })
 })

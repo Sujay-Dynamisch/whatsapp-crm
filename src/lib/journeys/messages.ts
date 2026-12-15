@@ -5,9 +5,9 @@
 // admins can see, per contact, what was sent and what happened to it.
 // Failed templates get a second chance two ways:
 //   * retry   — the journey tick re-sends the same template after a
-//               delay, for Meta errors that are worth retrying (131049
-//               "healthy ecosystem engagement", rate limits, outages),
-//               but never after the message's retry_until.
+//               delay, for Meta errors that are worth retrying (rate
+//               limits, outages — never 131049, see below), but never
+//               after the message's retry_until.
 //   * fallback — when the customer next messages us (24-hour window
 //               open), the same content goes out as plain text.
 // Everything here is best effort: tracking must never break a send.
@@ -30,11 +30,15 @@ export const RETRYABLE_ERROR_CODES = new Set([
   130429, // throughput rate limit
   131016, // service unavailable
   131000, // something went wrong
+  2, // (#2) service temporarily unavailable (Graph API, no 131xxx code)
+  1, // (#1) unknown error, usually transient
 ]);
 /** Total sends of one template step (first try + retries). */
 export const MAX_TEMPLATE_ATTEMPTS = 3;
 /** Wait before retry N (index = attempts already made − 1). */
 export const RETRY_DELAYS_MS = [4 * 3600_000, 8 * 3600_000];
+/** Longest a minute tick spends on retries before leaving the rest for the next tick. */
+export const RETRY_TICK_BUDGET_MS = 30_000;
 /** A template without its own retry_until may be retried / fallen back for this long. */
 export const DEFAULT_RETRY_WINDOW_MS = 24 * 3600_000;
 
@@ -70,7 +74,9 @@ export interface JourneyMessageRow {
 
 /** "(#132001) Template name…" / "[131049] …" → 132001 / 131049. */
 export function metaErrorCode(message: string | null | undefined): number | null {
-  const m = String(message ?? '').match(/[(#[]\s*#?(\d{3,6})\s*[)\]]/);
+  // 1–6 digits: Graph API's general codes are short — "(#2) Service
+  // temporarily unavailable" was stored without a code and never retried.
+  const m = String(message ?? '').match(/[(#[]\s*#?(\d{1,6})\s*[)\]]/);
   return m ? Number(m[1]) : null;
 }
 
@@ -310,7 +316,12 @@ export async function runJourneyRetries(
     .limit(50);
   if (error) throw new Error(`journey_messages query failed: ${error.message}`);
 
+  // Time budget: a backlog (e.g. hundreds of failures after a Meta outage)
+  // is spread over several minute ticks instead of one tick running ~5 min
+  // and delaying every other journey message. Unclaimed rows stay due.
+  const startedAt = Date.now();
   for (const row of (data ?? []) as JourneyMessageRow[]) {
+    if (Date.now() - startedAt > RETRY_TICK_BUDGET_MS) break;
     // Claim: clear next_retry_at so a parallel tick skips it.
     const { data: claimed } = await db
       .from('journey_messages')

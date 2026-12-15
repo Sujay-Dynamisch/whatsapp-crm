@@ -431,20 +431,40 @@ export async function runCallbackFollowUps(db: SupabaseClient, deps: JourneyDeps
   }
 
   // "No answer" and nobody tried again for 48h → back to nurture.
-  const { data: stale } = await db
+  const { data: staleRows } = await db
     .from('callback_requests')
     .select('*')
     .eq('status', 'no_answer')
     .lte('handled_at', new Date(now.getTime() - STALE_NO_ANSWER_MS).toISOString())
+    // Not yet told first, so already-told ones (auto-return off) never crowd the 50 out.
+    .order('reminded_at', { ascending: true, nullsFirst: true })
     .limit(50);
+  const stale = (staleRows ?? []) as (CallbackRow & { reminded_at?: string | null })[];
   // Looked up once for all of them (falls back to one by one on an error).
-  const autoMap = await autoReturnMap(db, (stale ?? []) as CallbackRow[]).catch(() => null);
-  for (const req of (stale ?? []) as CallbackRow[]) {
+  const autoMap = await autoReturnMap(db, stale).catch(() => null);
+  for (const req of stale) {
     try {
       if (!(await on(req.account_id))) continue;
-      // Automatic return switched off for this journey — the request stays waiting.
       const auto = autoMap ? autoMap.get(`${req.account_id}|${req.contact_id}`) !== false : await autoReturnOn(db, req.account_id, req.contact_id);
-      if (!auto) continue;
+      if (!auto) {
+        // Automatic return switched off for this journey: the request stays
+        // with the caller, but admins are told once so a lead never sits in
+        // "No answer" unseen (asking again clears reminded_at → told again).
+        // reminded_at is the claim, so handled_at (the caller's last attempt)
+        // is left as it is.
+        if (req.reminded_at) continue;
+        const { data: told } = await db
+          .from('callback_requests')
+          .update({ reminded_at: now.toISOString() })
+          .eq('id', req.id)
+          .eq('status', 'no_answer')
+          .is('reminded_at', null)
+          .select('id');
+        if (!told?.length) continue;
+        await notifyAdmins(db, req, 'callback_overdue', 'No answer for 48h — call again, send a message or put back in nurture');
+        report.reminded++;
+        continue;
+      }
       // Claim: push handled_at forward so a parallel / failed attempt waits another 48h.
       const { data: claimed } = await db
         .from('callback_requests')

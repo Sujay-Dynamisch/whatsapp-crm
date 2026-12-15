@@ -295,7 +295,8 @@ export function MessageThread({
 
   // 24-hour session timer
   const sessionInfo = useMemo(() => {
-    if (!messages.length) return { expired: false, remaining: "" };
+    // No messages at all = they never wrote to us: only a template can go out.
+    if (!messages.length) return { expired: true, remaining: tTimer("noCustomerMessages") };
 
     // Find last customer message
     const lastCustomerMsg = [...messages]

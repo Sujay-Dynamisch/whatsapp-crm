@@ -1,0 +1,45 @@
+// ============================================================
+// DELETE /api/payments/[contactId]/card   — admins only
+// Removes a lead's card from the Payments page: every ledger payment goes
+// to the trash (restorable from Payments → Trash), and the payment record,
+// price/plan and the payment tags (link sent / paid / closed) are removed.
+// The contact, chats, journeys, callbacks and the customer / conversion
+// stay — this only clears Payments (same as deleting single payments).
+// ============================================================
+
+import { NextResponse } from 'next/server';
+
+import { toErrorResponse } from '@/lib/auth/account';
+import { hasMinRole } from '@/lib/auth/roles';
+import { guard } from '@/lib/payments/ledger-api';
+import { tagIdsByName } from '@/lib/payments/tracking';
+import { trashPayment } from '@/lib/trash/server';
+
+export async function DELETE(_request: Request, { params }: { params: Promise<{ contactId: string }> }) {
+  try {
+    const { contactId } = await params;
+    const g = await guard(contactId, true);
+    if ('error' in g) return g.error;
+    if (!hasMinRole(g.ctx.role, 'admin')) return NextResponse.json({ error: 'Only an admin can remove a payment card' }, { status: 403 });
+    const { db, tracking } = g;
+    const { accountId, userId } = g.ctx;
+
+    const { data: installments, error } = await db
+      .from('payment_installments')
+      .select('id')
+      .eq('account_id', accountId)
+      .eq('contact_id', contactId);
+    if (error) throw error;
+    for (const p of installments ?? []) await trashPayment(db, { accountId, userId, contactId, id: p.id as string });
+
+    await db.from('payment_records').delete().eq('account_id', accountId).eq('contact_id', contactId);
+    await db.from('payment_plans').delete().eq('account_id', accountId).eq('contact_id', contactId);
+    const tags = await tagIdsByName(db, accountId, [tracking.pending_tag, tracking.paid_tag, tracking.closed_tag]);
+    const tagIds = [...tags.values()];
+    if (tagIds.length) await db.from('contact_tags').delete().eq('contact_id', contactId).in('tag_id', tagIds);
+
+    return NextResponse.json({ removed: true, payments_trashed: installments?.length ?? 0 });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
