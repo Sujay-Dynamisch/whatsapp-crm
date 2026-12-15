@@ -9,7 +9,7 @@ import { ACCOUNT_ID, connect } from './common';
 import { JOURNEY_NAME } from './journey-graph';
 
 const STAGES: Record<string, string> = {
-  a: 'Stage A — pre-webinar dropout (sg_nurture_prewebinar)',
+  a: 'Stage A — never replied (sg_webinar_followup, Utility)',
   b: 'Stage B — post check-in cold (sg_nurture_postwebinar)',
   c: 'Stage C — conversion menu cold (sg_nurture_coldlead)',
   d: 'Stage D — payment abandoned (sg_testimonial_reprompt)',
