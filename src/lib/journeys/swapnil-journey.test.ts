@@ -1482,6 +1482,14 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     expect(sent.slice(before).some((m) => m.text?.includes('Great decision'))).toBe(true);
   });
 
+  it('“2” typed then “Couldn’t attend” tapped (same choice) → the next-session message goes once', async () => {
+    await register('2026-11-02 10:00');
+    await reply('2', '2026-11-03 10:00');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+    await tap('Couldn’t attend');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+  });
+
   it('a late tap never revives a paid / closed lead', async () => {
     await register('2026-11-02 10:00');
     await tap('Request a callback', '2026-11-03 10:00');

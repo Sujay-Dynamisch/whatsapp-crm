@@ -1410,6 +1410,25 @@ export async function runWebinarMoves(db: SupabaseClient, deps: JourneyDeps): Pr
 
 /** How long a finished run still answers a late menu tap. */
 const LATE_TAP_COMPLETED_MS = 3 * 864e5;
+/** A late tap this soon after the last reply, picking the same option, is a duplicate. */
+const LATE_TAP_SAME_CHOICE_MS = 10 * 60_000;
+
+/** Where the menu after `wait` sends this reply: the first matching case's target, following "anything else" menus. */
+export function menuTarget(graph: JourneyGraph, wait: JourneyNode, scope: ExprScope): string | null {
+  let id: string | undefined = wait.next.replied;
+  for (let hops = 0; id && hops < 8; hops++) {
+    const n = graph.nodes.find((x) => x.id === id);
+    if (!n) return null;
+    if (n.type === 'set_variable' || n.type === 'add_tag') { id = n.next.next; continue; }
+    if (n.type !== 'switch') return n.id;
+    const cfg = n.config as NodeConfigs['switch'];
+    const value = evaluateValue(cfg.value, scope);
+    const i = (cfg.cases ?? []).findIndex((k) => compare(k.op, value, evaluateValue(k.value ?? '', scope)));
+    if (i >= 0) return n.next[`case_${i}`] ?? null;
+    id = n.next.default;
+  }
+  return id ?? null;
+}
 
 /**
  * A menu button tapped when no run was waiting for a reply — e.g. the
@@ -1445,6 +1464,18 @@ export async function resumeLateMenuTap(
   );
   if (!target) return 0;
   if (await stopReason(db, journey, row, reply.text)) return 0;
+  // The same choice twice ("2" typed, then the "Couldn't attend" button):
+  // the first already got its reply, so don't send it again.
+  const prev = (row.context as RunContext).reply as { text?: string; button?: string; at?: string } | undefined;
+  if (prev?.at && deps.now().getTime() - Date.parse(prev.at) < LATE_TAP_SAME_CHOICE_MS) {
+    const scope = (text: string): ExprScope => ({ contact: {}, trigger: {}, nodes: {}, vars: {}, reply: { text }, item: null, index: null, now: deps.now().toISOString() });
+    const a = menuTarget(journey.graph, target, scope(prev.text ?? prev.button ?? ''));
+    const b = menuTarget(journey.graph, target, scope(reply.text ?? reply.button ?? ''));
+    if (a && a === b) {
+      await logEvent(db, row, target.id, 'late_tap', `Menu tap "${(reply.button ?? reply.text ?? '').slice(0, 60)}" repeats the last choice — already answered`);
+      return 1;
+    }
+  }
 
   const { data: claimed } = await db
     .from('journey_enrollments')
