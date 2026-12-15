@@ -280,7 +280,12 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   add('wait_msg3', 'wait', 'Wait until the reminder (7 PM / 2 PM)', { amount: 1, unit: 'hours', until: S('msg3_iso') }, { next: 't2_msg3' });
   add('t2_msg3', 'send_template', 'Reminder: starting in 1 hour',
     tpl('sg_webinar_session_reminder', [NAME, 'starting in 1 hour', S('date_text'), S('time_text'), LINK], S('start_iso')), { next: 'wait_checkin' });
-  add('wait_checkin', 'wait', 'Wait until 7 AM next day', { amount: 12, unit: 'hours', until: S('checkin_iso') }, { next: 't3_checkin' });
+  add('wait_checkin', 'wait', 'Wait until 7 AM next day', { amount: 12, unit: 'hours', until: S('checkin_iso') }, { next: 'checkin_v2' });
+  // The check-in text changed on 15 Dec 2026 (1 Ready to Join · 2 Testimonials ·
+  // 3 Missed it · 4 Call me). Runs mark which text they were sent, so a lead
+  // who got the old text (1 attended · 2 missed · 3 question · 4 call) is
+  // still answered by the old numbers.
+  add('checkin_v2', 'set_variable', 'Check-in text: new numbers', { assignments: [{ key: 'checkin_menu', value: 'v2' }] }, { next: 't3_checkin' });
   // Utility check-in (cheaper, and not blocked by Meta's per-user marketing
   // cap): "how did the webinar go?". Any tap opens the 24h window, so the
   // sales options follow as a free message (next_steps), not a marketing template.
@@ -293,11 +298,24 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
   // Plain cases (no regex) so every app version reads them. Typed numbers
   // follow the template body; the approved template's buttons are
   // Ready to Join / Want to see testimonials / Couldn't attend / Request a callback.
-  add('checkin_pick', 'switch', 'Follow-up choice', { value: lc, cases: [
-    { op: 'starts_with', value: '1', label: '1 I attended' },
-    { op: 'starts_with', value: '2', label: '2 I missed it' },
-    { op: 'starts_with', value: '3', label: '3 I have a question' },
-    { op: 'starts_with', value: '4', label: '4 Please call me' },
+  add('checkin_pick', 'switch', 'Follow-up choice', { value: '{{ vars.checkin_menu | default:"v1" }}|{{ reply.text | lower | trim }}', cases: [
+    // New text (v2): 1 Ready to Join · 2 Testimonials · 3 Missed it · 4 Call me
+    { op: 'starts_with', value: 'v2|1', label: '1 Ready to Join' },
+    { op: 'starts_with', value: 'v2|2', label: '2 Want to see testimonials' },
+    { op: 'starts_with', value: 'v2|3', label: '3 I missed it' },
+    { op: 'starts_with', value: 'v2|4', label: '4 Please call me' },
+    // Old text (v1): 1 attended · 2 missed · 3 question · 4 call
+    { op: 'starts_with', value: 'v1|1', label: '1 I attended (old text)' },
+    { op: 'starts_with', value: 'v1|2', label: '2 I missed it (old text)' },
+    { op: 'starts_with', value: 'v1|3', label: '3 I have a question (old text)' },
+    { op: 'starts_with', value: 'v1|4', label: '4 Please call me (old text)' },
+  ] }, {
+    case_0: 'pay_link', case_1: 'testimonials', case_2: 'set_reschedule', case_3: 'callback_on',
+    case_4: 'next_steps', case_5: 'set_reschedule', case_6: 'faq', case_7: 'callback_on',
+    default: 'checkin_words',
+  });
+  // Buttons and typed words (same for both texts).
+  add('checkin_words', 'switch', 'Follow-up choice (buttons / words)', { value: lc, cases: [
     { op: 'contains', value: 'attended', label: 'I attended' },
     { op: 'contains', value: 'attend', label: "Couldn't attend" },
     { op: 'contains', value: 'question', label: 'I have a question' },
@@ -305,8 +323,7 @@ export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
     { op: 'contains', value: 'join', label: 'Ready to Join' },
     { op: 'contains', value: 'testimon', label: 'Want to see testimonials' },
   ] }, {
-    case_0: 'next_steps', case_1: 'set_reschedule', case_2: 'faq', case_3: 'callback_on', case_4: 'next_steps',
-    case_5: 'set_reschedule', case_6: 'faq', case_7: 'callback_on', case_8: 'pay_link', case_9: 'testimonials',
+    case_0: 'next_steps', case_1: 'set_reschedule', case_2: 'faq', case_3: 'callback_on', case_4: 'pay_link', case_5: 'testimonials',
     default: 'checkin_more',
   });
   // Typed requests for the next session ("I missed it", "next webinar
@@ -561,7 +578,9 @@ return { route: 'nurture' };`,
       add(pre, 'code', 'Next webinar (IST)', { code: scheduleCode(true) }, { success: `${pre}_q` });
       add(`${pre}_q`, 'condition', 'Next session scheduled?', isYes(`{{ nodes.${pre}.queued }}`), { yes: `${key}_slot`, no: `loop_${key}` });
     }
-    add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: sends }, { each: `${key}_send`, done: 'tag_lost' });
+    add(`loop_${key}`, 'loop', `Stage ${key.toUpperCase()} nurture (${label})`, { items: '{{ nodes.nurture_days }}', max: sends }, { each: utility ? `${key}_mark` : `${key}_send`, done: 'tag_lost' });
+    // Stage A re-sends the check-in: its replies use the new check-in numbers.
+    if (utility) add(`${key}_mark`, 'set_variable', 'Check-in text: new numbers', { assignments: [{ key: 'checkin_menu', value: 'v2' }] }, { next: `${key}_send` });
     add(`${key}_send`, 'send_template', template, tpl(template, params, `{{ nodes.${key}_slot.retry_until }}`), { next: `${key}_slot` });
   };
   // Stage A (never replied): no marketing. One more Utility check-in about
