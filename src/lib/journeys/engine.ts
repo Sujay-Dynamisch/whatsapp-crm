@@ -1487,14 +1487,28 @@ export async function resumeLateMenuTap(
     .limit(1);
   const row = (rows ?? [])[0] as (EnrollmentRow & { completed_at?: string | null }) | undefined;
   if (!row) return 0;
-  if (row.status === 'waiting' && row.wait_kind === 'reply') return 0; // the normal reply path owns it
   if (row.status === 'completed' && Date.parse(row.completed_at ?? '') < deps.now().getTime() - LATE_TAP_COMPLETED_MS) return 0;
   const journey = await loadJourney(db, row.journey_id);
   if (!journey || journey.status !== 'active') return 0;
+  // Waiting for a reply: the normal reply path owns it — unless this is a
+  // typed message that the current step doesn't take (e.g. "2" on the
+  // payment step right after "Ready to Join").
+  if (row.status === 'waiting' && row.wait_kind === 'reply') {
+    const here = journey.graph.nodes.find((n) => n.id === row.current_node_id);
+    if (reply.button || !here || here.type !== 'wait_for_reply' || isMenuChoice(journey.graph, here, reply.text ?? '')) return 0;
+  }
   const target = journey.graph.nodes.find(
     (n) => n.type === 'wait_for_reply' && (n.config as NodeConfigs['wait_for_reply']).late_taps === true
   );
   if (!target) return 0;
+  // A typed message is a late check-in answer only when it is a check-in
+  // choice ("2") and the lead answered the check-in moments ago — otherwise
+  // the AI answers it as before.
+  if (!reply.button) {
+    const last = (row.context as RunContext).reply;
+    const recent = Boolean(last?.at) && deps.now().getTime() - Date.parse(last!.at!) < LATE_TAP_SAME_CHOICE_MS;
+    if (!recent || (last?.node && last.node !== target.id) || !isMenuChoice(journey.graph, target, reply.text ?? '')) return 0;
+  }
   if (await stopReason(db, journey, row, reply.text)) return 0;
   // The same choice twice ("2" typed, then the "Couldn't attend" button):
   // the first already got its reply, so don't send it again.

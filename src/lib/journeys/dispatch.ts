@@ -341,12 +341,13 @@ export async function dispatchJourneyInbound(
         (await resumeOnReply(db, args.accountId, args.contactId, deps, { text, button: args.buttonText ?? null }, fellBack)) > 0 ||
         handled;
     }
-    // A button tapped right after another (e.g. two check-in buttons back
-    // to back): the run is still busy with the first tap. Wait for it to
-    // park, then hand it this tap; if it has moved past the menu, resume
-    // it at the menu so this tap gets the journey's reply too.
-    if (!handled && args.buttonText) {
-      for (let i = 0; i < 16; i++) {
+    // A button tapped (or a check-in number typed) right after another
+    // answer — e.g. "Ready to Join" then "2": the run is still busy with the
+    // first one. Wait for it to park, then hand it this one; if it has
+    // moved past the menu, resume it at the menu so this answer gets the
+    // journey's reply too (a typed number only right after the check-in).
+    if (!handled && (args.buttonText || text.trim())) {
+      for (let i = 0; i < 26; i++) {
         const { count: busy } = await db
           .from('journey_enrollments')
           .select('id', { count: 'exact', head: true })
@@ -356,7 +357,7 @@ export async function dispatchJourneyInbound(
         if (!busy) break;
         await new Promise((r) => setTimeout(r, 750));
       }
-      const tap = { text, button: args.buttonText };
+      const tap = { text, button: args.buttonText ?? null };
       handled = (await resumeOnReply(db, args.accountId, args.contactId, deps, tap, fellBack)) > 0;
       if (!handled) handled = (await resumeLateMenuTap(db, args.accountId, args.contactId, deps, tap)) > 0;
     }

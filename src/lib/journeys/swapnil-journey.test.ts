@@ -1571,6 +1571,33 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     expect(count(TESTI)).toBe(0);
   });
 
+  it('OLD text: button “Ready to Join” then typed “2” (I missed it) → link once + next session (15 Dec bug)', async () => {
+    await register('2026-11-02 10:00');
+    await runUntil('2026-11-03 08:00');
+    delete ((run().context as Row).vars as Row).checkin_menu; // got the old check-in text
+    await tap('Ready to Join', '2026-11-03 09:44');
+    await reply('2', '2026-11-03 09:44');
+    expect(count(PAY)).toBe(1);
+    expect(rebooked()).toBe(1);
+  });
+
+  it('NEW text: button “Ready to Join” then typed “3” (missed) → link once + next session', async () => {
+    await register('2026-11-02 10:00');
+    await tap('Ready to Join', '2026-11-03 09:44');
+    await reply('3', '2026-11-03 09:44');
+    expect(count(PAY)).toBe(1);
+    expect(rebooked()).toBe(1);
+  });
+
+  it('a check-in number typed long after the last answer is not a late answer (AI handles it)', async () => {
+    await register('2026-11-02 10:00');
+    await tap('Ready to Join', '2026-11-03 09:44');
+    const before = sent.length;
+    await reply('3', '2026-11-03 10:30');
+    expect(rebooked()).toBe(0);
+    expect(sent.length).toBe(before);
+  });
+
   it('a late tap never revives a paid / closed lead', async () => {
     await register('2026-11-02 10:00');
     await tap('Request a callback', '2026-11-03 10:00');
