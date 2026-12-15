@@ -14,11 +14,10 @@ import { validateGraph, type JourneyGraph } from '../../src/lib/journeys/graph';
 import { triggerColumns } from '../../src/lib/journeys/api';
 import {
   JOURNEY_NAME,
-  NUDGE2_WAIT_ID,
   NURTURE_WAIT_IDS,
+  OLD_NUDGE_WAIT_IDS,
   TAGS,
   buildJourney,
-  realignedNudgeTime,
   realignedNurtureTime,
   type TagIds,
 } from './journey-graph';
@@ -26,9 +25,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 /**
  * Runs parked from before this version: a nurture wait moves to 11 AM
- * IST (about the same day); a wait for payment nudge 2 that is due at
- * night moves to 9 AM. Only parked runs are touched, each guarded on its
- * current state.
+ * IST (about the same day). Only parked runs are touched, each guarded
+ * on its current state.
  */
 async function realignNurtureRuns(db: SupabaseClient, journeyId: string, write: boolean): Promise<void> {
   const { data, error } = await db
@@ -36,14 +34,11 @@ async function realignNurtureRuns(db: SupabaseClient, journeyId: string, write: 
     .select('id, current_node_id, next_run_at')
     .eq('journey_id', journeyId)
     .eq('status', 'waiting')
-    .in('current_node_id', [...NURTURE_WAIT_IDS, NUDGE2_WAIT_ID]);
+    .in('current_node_id', NURTURE_WAIT_IDS);
   if (error) throw error;
   let moved = 0;
   for (const run of data ?? []) {
-    const to =
-      run.current_node_id === NUDGE2_WAIT_ID
-        ? realignedNudgeTime(String(run.next_run_at))
-        : realignedNurtureTime(String(run.next_run_at));
+    const to = realignedNurtureTime(String(run.next_run_at));
     if (!to || to === run.next_run_at) continue;
     console.log(`  run ${run.id} @ ${run.current_node_id}: ${run.next_run_at} → ${to}`);
     if (!write) continue;
@@ -92,6 +87,40 @@ async function fillScheduleLinks(db: SupabaseClient, journeyId: string, write: b
     if (upErr) throw upErr;
   }
   console.log(write ? `Filled the webinar link for ${fixed} parked run(s).` : `${fixed} parked run(s) need the webinar link filled (dry run).`);
+}
+
+/**
+ * Dec 2026: the second payment nudge was removed (one "Have you paid?"
+ * nudge now). Runs parked on its waits move to `to` (before the rebuild:
+ * 'reply_pay3', in the old graph; after: 'reply_nudge'), due when the
+ * lead's 24h window ends, then Stage D. Guarded on the run's current state.
+ */
+async function moveOldNudgeRuns(db: SupabaseClient, journeyId: string, to: string, write: boolean): Promise<void> {
+  const from = OLD_NUDGE_WAIT_IDS.filter((id) => id !== to);
+  const { data, error } = await db
+    .from('journey_enrollments')
+    .select('id, current_node_id, next_run_at, context')
+    .eq('journey_id', journeyId)
+    .eq('status', 'waiting')
+    .in('current_node_id', from);
+  if (error) throw error;
+  let moved = 0;
+  for (const run of data ?? []) {
+    const ctx = (run.context ?? {}) as { nodes?: { pay_plan?: { end_iso?: string } } };
+    const end = Date.parse(String(ctx.nodes?.pay_plan?.end_iso ?? ''));
+    const at = Number.isFinite(end) ? new Date(Math.max(end, Date.now())).toISOString() : run.next_run_at;
+    console.log(`  run ${run.id} @ ${run.current_node_id} → ${to} (${at})`);
+    if (!write) continue;
+    const { error: upErr } = await db
+      .from('journey_enrollments')
+      .update({ wait_kind: 'reply', current_node_id: to, next_run_at: at })
+      .eq('id', run.id)
+      .eq('status', 'waiting')
+      .eq('current_node_id', run.current_node_id);
+    if (upErr) throw upErr;
+    moved++;
+  }
+  console.log(write ? `Moved ${moved} run(s) off the removed payment nudge 2.` : `${(data ?? []).length} run(s) on the removed payment nudge 2 (dry run).`);
 }
 
 /**
@@ -155,6 +184,7 @@ async function main() {
   const { data: dupe } = await db.from('journeys').select('id, graph').eq('account_id', ACCOUNT_ID).eq('name', JOURNEY_NAME).maybeSingle();
   if (dupe && process.argv.includes('--rebuild')) {
     await moveMsg2Runs(db, dupe.id, true); // before: wait_msg3 exists in the old graph too
+    await moveOldNudgeRuns(db, dupe.id, 'reply_pay3', true); // before: reply_pay3 exists in the old graph
     // Keep what the team filled in on the "Settings" step.
     const old = (dupe.graph as JourneyGraph).nodes.find((n) => n.id === 'settings');
     const settings = graph.nodes.find((n) => n.id === 'settings');
@@ -169,6 +199,7 @@ async function main() {
     await realignNurtureRuns(db, dupe.id, true);
     await fillScheduleLinks(db, dupe.id, true);
     await moveMsg2Runs(db, dupe.id, true); // after: any run that reached it meanwhile
+    await moveOldNudgeRuns(db, dupe.id, 'reply_nudge', true);
     return;
   }
   if (dupe && process.argv.includes('--update-code')) {
@@ -185,6 +216,7 @@ async function main() {
     await realignNurtureRuns(db, dupe.id, false);
     await fillScheduleLinks(db, dupe.id, false);
     await moveMsg2Runs(db, dupe.id, false);
+    await moveOldNudgeRuns(db, dupe.id, 'reply_nudge', false);
     return;
   }
   if (!process.argv.includes('--insert')) {
