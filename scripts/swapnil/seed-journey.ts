@@ -29,16 +29,24 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  * on its current state.
  */
 async function realignNurtureRuns(db: SupabaseClient, journeyId: string, write: boolean): Promise<void> {
-  const { data, error } = await db
-    .from('journey_enrollments')
-    .select('id, current_node_id, next_run_at')
-    .eq('journey_id', journeyId)
-    .eq('status', 'waiting')
-    .in('current_node_id', NURTURE_WAIT_IDS);
-  if (error) throw error;
+  // Paged: the API returns at most 1,000 rows per request.
+  const data: { id: string; contact_id: string | null; current_node_id: string; next_run_at: string }[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data: page, error } = await db
+      .from('journey_enrollments')
+      .select('id, contact_id, current_node_id, next_run_at')
+      .eq('journey_id', journeyId)
+      .eq('status', 'waiting')
+      .in('current_node_id', NURTURE_WAIT_IDS)
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw error;
+    data.push(...(page ?? []));
+    if ((page ?? []).length < 1000) break;
+  }
   let moved = 0;
-  for (const run of data ?? []) {
-    const to = realignedNurtureTime(String(run.next_run_at));
+  for (const run of data) {
+    const to = realignedNurtureTime(String(run.next_run_at), String(run.contact_id ?? ''));
     if (!to || to === run.next_run_at) continue;
     console.log(`  run ${run.id} @ ${run.current_node_id}: ${run.next_run_at} → ${to}`);
     if (!write) continue;

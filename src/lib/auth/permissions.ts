@@ -182,6 +182,7 @@ const PATH_RULES: { prefix: string; area: Area; exact?: boolean }[] = [
   { prefix: '/api/whatsapp/quality', area: 'settings' },
   { prefix: '/api/quick-replies', area: 'settings' },
   { prefix: '/api/delivery-settings', area: 'settings' },
+  { prefix: '/api/archives', area: 'settings' },
   { prefix: '/api/account/members', area: 'members' },
   { prefix: '/api/account/invitations', area: 'members' },
   { prefix: '/api/account/roles', area: 'members' },
@@ -251,6 +252,7 @@ export const SETTINGS_SECTION_AREA: Record<string, Area | undefined> = {
   delivery: 'settings',
   language: 'settings',
   callbacks: 'callers',
+  archive: 'settings',
   members: 'members',
   api: 'api_access',
 };
