@@ -39,6 +39,8 @@ const tablesWithoutDomainData = new Set([
   "webinar_changes",
   // 104: conversions exist only alongside contacts (guarded via contacts).
   "conversions",
+  // 116: archive files exist only alongside contacts, which archiving keeps (guarded via contacts).
+  "lead_archives",
 ]);
 
 function accountScopedTables(): Set<string> {

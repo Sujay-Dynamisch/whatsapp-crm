@@ -238,6 +238,8 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'profiles_custom_role_sync')
      OR NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'perm_gate_insert' AND tablename = 'contacts') THEN
     RAISE EXCEPTION 'custom roles schema incomplete — migration 062 did not apply';
+  END IF;
+
   IF EXISTS (
     SELECT 1 FROM pg_policies
     WHERE schemaname = 'storage' AND tablename = 'objects'
@@ -317,6 +319,44 @@ BEGIN
   END IF;
   IF has_function_privilege('anon', 'public.dashboard_overview(integer,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'anon can execute dashboard_overview — migration 059 grants are wrong';
+  END IF;
+
+  -- 114: account checked once per query.
+  IF to_regprocedure('public.my_account_id()') IS NULL THEN
+    RAISE EXCEPTION 'my_account_id() is missing — migration 114 did not apply';
+  END IF;
+  IF has_function_privilege('anon', 'public.my_account_id()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'anon can execute my_account_id — migration 114 grants are wrong';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'conversations' AND policyname = 'conversations_select' AND qual LIKE '%my_account_id%') THEN
+    RAISE EXCEPTION 'conversations_select does not use my_account_id — migration 114 did not apply';
+  END IF;
+
+  -- 115: nightly retention.
+  IF to_regclass('public.journey_event_totals') IS NULL
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.journey_event_totals'::regclass) THEN
+    RAISE EXCEPTION 'journey_event_totals is missing or has RLS off — migration 115 did not apply';
+  END IF;
+  IF has_function_privilege('authenticated', 'public.run_retention(integer,integer,integer,integer,boolean)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.run_retention(integer,integer,integer,integer,boolean)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'app users can execute run_retention — migration 115 grants are wrong';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'nightly-retention') THEN
+    RAISE EXCEPTION 'nightly-retention cron job is missing — migration 115 did not apply';
+  END IF;
+
+  -- 116/117: lead archive. Private files, members read their own
+  -- account's list, only the server picks leads, never a paying lead.
+  IF to_regclass('public.lead_archives') IS NULL
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.lead_archives'::regclass)
+     OR NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'lead-archives' AND public = false) THEN
+    RAISE EXCEPTION 'lead archive table/bucket missing or open — migration 116 did not apply';
+  END IF;
+  IF has_function_privilege('authenticated', 'public.lead_archive_candidates(uuid,integer,integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'app users can execute lead_archive_candidates — migration 116 grants are wrong';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'lead_archive_candidates' AND prosrc LIKE '%payment_installments%') THEN
+    RAISE EXCEPTION 'lead_archive_candidates still archives part-paid leads — migration 117 did not apply';
   END IF;
 
   RAISE NOTICE 'schema verification passed';
