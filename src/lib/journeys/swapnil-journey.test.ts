@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 // Features are on for the test account unless a test switches one off.
@@ -12,6 +13,8 @@ import {
   TAGS,
   buildJourney,
   realignedNurtureTime,
+  nurtureOffsetMin,
+  NURTURE_SPREAD_MIN,
   type TagIds,
 } from '../../../scripts/swapnil/journey-graph';
 import { triggerColumns } from './api';
@@ -202,8 +205,10 @@ const hasTag = (name: (typeof TAGS)[number] | 'unsubscribe', contactId = 'c1') =
 // ------------------------------------------------------------------
 // Journey + driver
 // ------------------------------------------------------------------
+// The 11 AM spread (fixed minute per lead) is off in most tests so their times read 11:00; its own tests turn it on.
+let nurtureSpreadMin = 1;
 function journey(): JourneyRow {
-  const graph = buildJourney(TAG_IDS, 'owner');
+  const graph = buildJourney(TAG_IDS, 'owner', { nurtureSpreadMin });
   const settings = graph.nodes.find((n) => n.id === 'settings')!;
   (settings.config as NodeConfigs['set_variable']).assignments = [
     { key: 'webinar_link', value: LINKS.webinar },
@@ -293,6 +298,7 @@ const templates = (name: string) => sent.filter((s) => s.name === name);
 
 beforeEach(() => {
   leadReads = true;
+  nurtureSpreadMin = 1;
   features.off.clear();
   // Legacy callback behaviour; caller management (086/087) has its own tests.
   features.off.add('caller_management');
@@ -1057,6 +1063,36 @@ describe('runs from before this version', () => {
     parkOld('reply_nudge', '2026-11-10 10:00', '2026-11-11 10:00'); // what moveOldNudgeRuns leaves
     await runUntil('2026-11-12 12:00');
     expect(log()).toEqual(['Wed 11 11:00 sg_testimonial_reprompt']);
+  });
+
+  it('nurture sends are spread over 11:00–12:59: each lead has its own fixed minute', () => {
+    const perMin = new Array(120).fill(0);
+    for (let i = 0; i < 1000; i++) {
+      const m = nurtureOffsetMin(randomUUID()); // contact ids are UUIDs
+      expect(m).toBeGreaterThanOrEqual(0);
+      expect(m).toBeLessThan(120);
+      perMin[m]++;
+    }
+    expect(perMin.filter(Boolean).length).toBeGreaterThanOrEqual(110); // nearly every minute used
+    expect(Math.max(...perMin)).toBeLessThanOrEqual(30); // ~8 per minute on average, no big pile-up
+    expect(nurtureOffsetMin('c1')).toBe(118); // the test lead → 12:58 (the code step uses the same hash)
+    expect(nurtureOffsetMin('c1')).toBe(nurtureOffsetMin('c1')); // fixed per lead
+  });
+
+  it('with the real 2-hour spread the journey sends the test lead\'s nurture at its own minute (12:58), Meta rules unchanged', async () => {
+    nurtureSpreadMin = NURTURE_SPREAD_MIN;
+    journey(); // rebuild with the spread on
+    await register('2026-11-02 10:00');
+    await reply('ok', '2026-11-02 10:05'); // → Stage B
+    await runUntil('2026-11-25 00:00');
+    const b = templates('sg_nurture_postwebinar');
+    expect(b.map((m) => label(m.at))).toEqual(['Wed 04 12:58', 'Sat 07 12:58', 'Tue 10 12:58']);
+    expect(hasTag('closed_lost')).toBe(true);
+  });
+
+  it('realignedNurtureTime with a lead keeps the day and uses the lead\'s minute', () => {
+    expect(label(new Date(realignedNurtureTime(ist('2026-11-11 11:00').toISOString(), 'c1')!))).toBe('Wed 11 12:58');
+    expect(label(new Date(realignedNurtureTime(ist('2026-11-11 12:58').toISOString(), 'c1')!))).toBe('Wed 11 12:58'); // already moved → unchanged
   });
 
   it('realignedNurtureTime moves an old wait to the nearest 11 AM IST', () => {

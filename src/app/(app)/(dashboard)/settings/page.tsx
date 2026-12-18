@@ -22,6 +22,7 @@ import { MembersTab } from '@/components/settings/members-tab';
 import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
 import { SmartSendingPanel } from '@/components/settings/smart-sending-panel';
 import { LanguagePanel } from '@/components/settings/language-panel';
+import { LeadArchivePanel } from '@/components/settings/lead-archive-panel';
 import { ReminderPolicyCard } from '@/components/callers/reminder-policy-card';
 import { FeatureUnavailable, NoAccess, ViewOnlyNotice } from '@/components/layout/feature-gate';
 import { SETTINGS_SECTION_AREA } from '@/lib/auth/permissions';
@@ -92,6 +93,7 @@ function SettingsPageInner() {
     delivery: <SmartSendingPanel />,
     language: <LanguagePanel />,
     callbacks: <ReminderPolicyCard canEdit={can('callers', 'edit')} />,
+    archive: <LeadArchivePanel />,
     members: <MembersTab />,
     api: <ApiKeysSettings />,
   };

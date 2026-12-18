@@ -1,4 +1,5 @@
 import {
+  Archive,
   BellRing,
   Coins,
   Gauge,
@@ -40,6 +41,7 @@ export const SETTINGS_SECTIONS = [
   'delivery',
   'language',
   'callbacks',
+  'archive',
   'members',
   'api',
 ] as const;
@@ -70,6 +72,7 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   delivery: { id: 'delivery', label: 'Smart sending', icon: Gauge, group: 'workspace' },
   language: { id: 'language', label: 'Languages', icon: Languages, group: 'workspace' },
   callbacks: { id: 'callbacks', label: 'Callback reminders', icon: BellRing, group: 'workspace' },
+  archive: { id: 'archive', label: 'Lead archive', icon: Archive, group: 'workspace' },
   members: { id: 'members', label: 'Team members', icon: UsersRound, group: 'workspace' },
   api: { id: 'api', label: 'API keys', icon: KeyRound, group: 'workspace' },
 };

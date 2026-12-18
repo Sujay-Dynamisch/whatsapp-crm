@@ -42,6 +42,14 @@ export const MARKETING_TEMPLATES = [
 
 /** Nurture sends go out at this IST hour. */
 export const NURTURE_HOUR = 11;
+/** Nurture sends are spread over this many minutes after NURTURE_HOUR (a fixed offset per lead), so ~1,000 runs don't hit the database at once. */
+export const NURTURE_SPREAD_MIN = 120; // 11:00–12:59 IST
+/** The lead's fixed offset (0 … NURTURE_SPREAD_MIN-1 minutes) — same hash as in nurtureSlotCode. */
+export function nurtureOffsetMin(key: string): number {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return h % NURTURE_SPREAD_MIN;
+}
 /** "No answer" marks on a callback before the lead goes back to nurture. */
 export const CALLBACK_NO_ANSWER_LIMIT = 2;
 /** Payment nudges only between these IST hours. */
@@ -160,16 +168,22 @@ return {
 // least `firstH` hours away; after a send, `everyDays` days on at 11 AM;
 // after the last send, the next 11 AM at least 12h later (CLOSED-LOST).
 // Retries of a failed send stop at 9 PM that day.
-export const nurtureSlotCode = (stage: string, everyDays = 3, firstH = 0) => `${CLOCK}
+export const nurtureSlotCode = (stage: string, everyDays = 3, firstH = 0, spreadMin = NURTURE_SPREAD_MIN) => `${CLOCK}
 const sent = Boolean(nodes['${stage}_send']);
 const lp = nodes['loop_${stage}'];
 const last = Boolean(lp && typeof lp.index === 'number' && typeof lp.total === 'number' && lp.index >= lp.total - 1);
 const from = NOW + (!sent ? ${firstH} * H : last ? 12 * H : ${(everyDays - 1) * 24 + 12} * H) + IST; // IST wall clock as plain ms
-let at = Math.floor(from / DAY) * DAY + ${NURTURE_HOUR} * H;
-if (at < from) at += DAY;
+// Each lead gets a fixed minute in the ${spreadMin} minutes from 11:00 (spreads the database load).
+const key = String((contact && (contact.id || contact.phone)) || '');
+let hh = 0;
+for (let i = 0; i < key.length; i++) hh = (hh * 31 + key.charCodeAt(i)) >>> 0;
+const OFF = (hh % ${Math.max(1, spreadMin)}) * 60e3;
+let day0 = Math.floor(from / DAY) * DAY;
+if (day0 + ${NURTURE_HOUR} * H + OFF < from) day0 += DAY;
+const at = day0 + ${NURTURE_HOUR} * H + OFF;
 return {
   at: new Date(at - IST).toISOString(),
-  retry_until: new Date(at - IST + ${DAY_END_HOUR - NURTURE_HOUR} * H).toISOString(),
+  retry_until: new Date(day0 + ${DAY_END_HOUR} * H - IST).toISOString(),
   final: sent && last ? 'yes' : 'no',
 };`;
 
@@ -202,7 +216,7 @@ return {
   step2_iso: iso(n2ok ? n2 : end),
 };`;
 
-export function buildJourney(tag: TagIds, ownerUserId: string): JourneyGraph {
+export function buildJourney(tag: TagIds, ownerUserId: string, opts: { nurtureSpreadMin?: number } = {}): JourneyGraph {
   const nodes: JourneyNode[] = [];
   const add = <T extends JourneyNodeType>(id: string, type: T, label: string, config: NodeConfigs[T], next: Record<string, string> = {}) =>
     nodes.push({ id, type, label, config, next, position: { x: 0, y: 0 } } as JourneyNode);
@@ -586,7 +600,7 @@ return { route: 'nurture' };`,
   // The checks run BEFORE the loop counts a send, so a skipped day (rested,
   // or no session scheduled yet) never uses up one of the stage's sends.
   const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 3, everyDays = 3, firstH = 0, utility = false) => {
-    add(`${key}_slot`, 'code', `Stage ${key.toUpperCase()}: next 11 AM slot`, { code: nurtureSlotCode(key, everyDays, firstH) }, { success: `${key}_wait`, error: `${key}_wait` });
+    add(`${key}_slot`, 'code', `Stage ${key.toUpperCase()}: next 11 AM slot`, { code: nurtureSlotCode(key, everyDays, firstH, opts.nurtureSpreadMin ?? NURTURE_SPREAD_MIN) }, { success: `${key}_wait`, error: `${key}_wait` });
     add(`${key}_wait`, 'wait_for_reply', `Stage ${key.toUpperCase()}: wait for 11 AM (or a reply)`,
       { amount: 2, unit: 'days', until: `{{ nodes.${key}_slot.at }}` }, { replied: onReply, timeout: `${key}_final` });
     // A Utility stage skips the marketing checks (not counted by Meta's marketing cap).
@@ -666,13 +680,14 @@ return { route: 'nurture' };`,
  * 11 AM IST at or after 12h before its old time — about the same day,
  * now at 11 AM.
  */
-export function realignedNurtureTime(oldNextRunAt: string): string | null {
+export function realignedNurtureTime(oldNextRunAt: string, contactKey = ''): string | null {
   const old = Date.parse(oldNextRunAt);
   if (!Number.isFinite(old)) return null;
   const H = 3600e3, DAY = 864e5, IST = 5.5 * H;
   const from = old - 12 * H + IST;
-  let at = Math.floor(from / DAY) * DAY + NURTURE_HOUR * H;
-  if (at < from) at += DAY;
-  return new Date(at - IST).toISOString();
+  let day0 = Math.floor(from / DAY) * DAY;
+  if (day0 + NURTURE_HOUR * H < from) day0 += DAY;
+  // Same day as before; the lead's own minute in 11:00–12:59.
+  return new Date(day0 + NURTURE_HOUR * H + nurtureOffsetMin(contactKey) * 60e3 - IST).toISOString();
 }
 

@@ -2108,6 +2108,7 @@
       "delivery": "Smart sending",
       "language": "Languages",
       "callbacks": "Callback reminders",
+      "archive": "Lead archive",
       "inbox": "Inbox"
     },
     "groups": {
