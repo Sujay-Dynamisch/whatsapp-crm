@@ -783,7 +783,9 @@ const BarChart = React.forwardRef<HTMLDivElement, BarChartProps>(
               )}
             </YAxis>
             <Tooltip
-              wrapperStyle={{ outline: "none" }}
+              // Recharts 3.x omits a default z-index on TooltipBoundingBox, so the
+              // Legend portal (rendered later) paints on top of the tooltip at y=0.
+              wrapperStyle={{ outline: "none", zIndex: 20 }}
               isAnimationActive={true}
               animationDuration={100}
               cursor={{ fill: "#d1d5db", opacity: "0.15" }}
