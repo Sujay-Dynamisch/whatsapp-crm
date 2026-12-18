@@ -2108,6 +2108,7 @@
       "delivery": "스마트 발송",
       "language": "언어",
       "callbacks": "콜백 알림",
+      "archive": "리드 보관함",
       "inbox": "인박스"
     },
     "groups": {
