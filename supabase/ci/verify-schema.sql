@@ -125,13 +125,21 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'enforce_account_features_admin_only trigger is missing — migration 045 did not apply';
   END IF;
-  IF (
-    SELECT COUNT(*) FROM pg_policies
-    WHERE schemaname = 'public'
-      AND policyname IN ('feature_gate_insert', 'feature_gate_update')
-      AND permissive = 'RESTRICTIVE'
-  ) <> 20 THEN
-    RAISE EXCEPTION 'feature_gate restrictive policies incomplete (expected 20) — migration 045 did not apply';
+  -- Every gated table keeps BOTH write gates (045/049 + 056/058/059).
+  -- Checked per table: a bare count drifted as later migrations added
+  -- gates (073 adds an update-only gate on callback_requests).
+  IF EXISTS (
+    SELECT 1
+    FROM unnest(ARRAY['ai_configs', 'api_keys', 'automations', 'broadcasts', 'deals', 'flows', 'pipelines',
+                      'pipeline_stages', 'webhook_endpoints', 'window_keepalive_settings',
+                      'delivery_settings', 'language_settings', 'journeys']) AS t(tbl)
+    CROSS JOIN unnest(ARRAY['feature_gate_insert', 'feature_gate_update']) AS p(pol)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = t.tbl AND policyname = p.pol AND permissive = 'RESTRICTIVE'
+    )
+  ) THEN
+    RAISE EXCEPTION 'a gated table is missing a feature_gate insert/update policy — migration 045/049 did not apply';
   END IF;
 
   -- 046: button-click analytics. The UNIQUE message_id is what stops a
