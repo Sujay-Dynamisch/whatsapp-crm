@@ -138,3 +138,32 @@ describe('lead sync → journeys', () => {
     expect(health.leadFeedChanged).toHaveBeenLastCalledWith(expect.anything(), 'acct', null, 'source responded 503');
   });
 });
+
+describe('lead sync: website connection', () => {
+  const page = () => new Response(JSON.stringify({ data: [], totalPages: 1 }), { status: 200 });
+  const timeout = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
+
+  beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => {}));
+
+  it('a dropped connection is tried again in the same run', async () => {
+    const f = vi.fn().mockRejectedValueOnce(timeout()).mockRejectedValueOnce(timeout()).mockImplementation(async () => page());
+    vi.stubGlobal('fetch', f);
+    const out = await runLeadSync(fakeDb(), NOW);
+    expect(out.acct).toMatchObject({ fetched: 0, errors: [] });
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up after 3 tries and says why', async () => {
+    const f = vi.fn().mockRejectedValue(timeout());
+    vi.stubGlobal('fetch', f);
+    expect((await runLeadSync(fakeDb(), NOW)).acct).toEqual({ error: 'fetch failed (UND_ERR_CONNECT_TIMEOUT)' });
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not repeat a request the website refused', async () => {
+    const f = vi.fn(async () => new Response('no', { status: 401 }));
+    vi.stubGlobal('fetch', f);
+    expect((await runLeadSync(fakeDb(), NOW)).acct).toEqual({ error: 'source responded 401' });
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
