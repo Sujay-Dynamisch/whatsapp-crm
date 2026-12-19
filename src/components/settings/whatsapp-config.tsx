@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
+import { whatsappMonitorChanged } from '@/hooks/use-whatsapp-monitor';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -69,6 +70,7 @@ type MetaAppStatus = {
 
 export function WhatsAppConfig() {
   const t = useTranslations('Settings.whatsapp');
+  const tMonitor = useTranslations('WhatsAppMonitor');
   const supabase = createClient();
   // After multi-user, whatsapp_config is one-row-per-account, not
   // one-row-per-user. We pull `accountId` straight off the auth
@@ -411,6 +413,17 @@ export function WhatsAppConfig() {
         // the PIN became stale).
         setPin('');
       }
+
+      // A 60-day token works today and silently stops later: say so now.
+      if (data.token?.state !== 'invalid' && data.token?.expires_at) {
+        toast.warning(
+          tMonitor('savedNotNever', {
+            date: new Date(data.token.expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
+          }),
+          { duration: 20000 },
+        );
+      }
+      whatsappMonitorChanged();
 
       if (accountId) await fetchConfig(accountId);
     } catch (err) {
