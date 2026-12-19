@@ -4186,7 +4186,10 @@
   "WhatsAppMonitor": {
     "tokenInvalid": "WhatsApp no está enviando: el token de acceso caducó. Crea un token nuevo en Meta con caducidad «Nunca» y guárdalo aquí.",
     "tokenExpiring": "El token de acceso de WhatsApp caduca el {date}. Después no saldrá ningún mensaje. Crea un token nuevo con caducidad «Nunca».",
-    "updateToken": "Actualizar token",
+    "pillTokenInvalid": "WhatsApp detenido: token caducado",
+    "pillTokenExpiring": "El token caduca el {date}",
+    "pillBillDeclined": "WhatsApp bloqueado: paga a Meta",
+    "pillBill": "Saldo de Meta {balance} de {limit}",
     "billWarn": "Tu saldo pendiente de WhatsApp es de unos {balance} de {limit}. Paga en Meta antes de que se rechacen los mensajes.",
     "billLimit": "Tu saldo pendiente de WhatsApp llegó a unos {balance} (límite {limit}). Meta rechazará los mensajes hasta que pagues.",
     "billDeclined": "Meta está rechazando los mensajes de WhatsApp porque hay un pago pendiente. Paga en Meta y luego márcalo como pagado.",
