@@ -39,6 +39,7 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { isUnsubscribeText, tagContactAsUnsubscribed } from '@/lib/contacts/unsubscribe'
+import { detectOptOut } from '@/lib/contacts/opt-out-intent'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 import { checkAndMarkBot, isCertainAutoReply } from '@/lib/contacts/bot-detect'
 import { approvedTestimonials, isTestimonialRequest, testimonialsMessage } from '@/lib/contacts/testimonials'
@@ -950,10 +951,28 @@ async function processMessage(
     );
   }
 
+  // "Please don't contact me unless I do": an opt-out in their own words
+  // (typed, or a voice note). Read by the AI before the journeys, so no
+  // journey step answers it. STOP words keep their own path below.
+  const typedText = message.type === 'text' ? contentText ?? message.text?.body ?? '' : transcript ?? ''
+  const optedOut =
+    !skipAuto && !interactiveReplyId && typedText.trim() && !isUnsubscribeText(typedText)
+      ? (await timed('opt_out_intent', () =>
+          detectOptOut(supabaseAdmin(), {
+            accountId,
+            contactId: contactRecord.id,
+            conversationId: conversation.id,
+            waMessageId: message.id,
+            text: typedText,
+            ownerUserId: configOwnerUserId,
+          })
+        )) === 'opted_out'
+      : false
+
   // Journeys (migration 050): any customer message resumes their "wait
   // for reply" steps; a button tap can also start a journey. Never throws.
   // When a journey handled it, its predefined reply answers — skip the AI.
-  const journeyHandled = skipAuto ? false : await timed('journeys', () =>
+  const journeyHandled = skipAuto || optedOut ? false : await timed('journeys', () =>
     dispatchJourneyInbound(supabaseAdmin(), {
       accountId,
       contactId: contactRecord.id,
@@ -1096,7 +1115,7 @@ async function processMessage(
   // Typed callback requests (caller management, 087): only customer-typed
   // text; a keyword pre-check keeps the AI call off ordinary messages.
   // Gated per account, idempotent by message id, never throws.
-  if (!skipAuto && message.type === 'text' && inboundText.trim()) {
+  if (!skipAuto && !optedOut && message.type === 'text' && inboundText.trim()) {
     await timed('callback_intent', () =>
       detectCallbackIntent(supabaseAdmin(), {
         accountId,

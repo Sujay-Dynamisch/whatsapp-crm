@@ -418,6 +418,22 @@
       "filterUnassigned": "미배정",
       "filterExpiring": "응답 창 종료 임박"
     },
+    "optOut": {
+      "check": "수신 거부?",
+      "mark": "수신 거부로 표시",
+      "markHint": "이 사람에게 보내는 모든 자동 메시지와 브로드캐스트를 중지합니다",
+      "reviewTitle": "이 리드가 수신 거부를 원하나요?",
+      "reviewText": "AI가 확신하지 못합니다. 대화를 읽고 결정하세요. 그때까지 자동 메시지는 계속됩니다.",
+      "confirm": "수신 거부로 표시",
+      "keep": "계속 보내기",
+      "optedOutTitle": "수신 거부됨.",
+      "optedOutText": "이 사람에게 자동 메시지와 브로드캐스트가 전송되지 않습니다. 직접 답장은 가능합니다.",
+      "resubscribe": "다시 구독",
+      "doneOptOut": "수신 거부로 표시했습니다",
+      "doneKeep": "계속 보냅니다",
+      "doneResubscribe": "다시 구독되었습니다",
+      "failed": "수신 거부를 변경하지 못했습니다"
+    },
     "messageThread": {
       "backToConversations": "대화 목록으로 돌아가기",
       "hideContactPanel": "연락처 패널 숨기기",

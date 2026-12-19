@@ -48,7 +48,7 @@ import { planCustomValueWrites } from '@/lib/contacts/custom-value-writes';
 import { contactHandle } from '@/lib/whatsapp/wa-identity';
 import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils';
 import { AssignedCaller } from '@/components/contacts/assigned-caller';
-import { tagContactAsUnsubscribed, removeUnsubscribeTag } from '@/lib/contacts/unsubscribe';
+import { setOptOut } from '@/lib/contacts/opt-out-client';
 import { EngagementBadge } from '@/components/contacts/engagement-badge';
 
 interface ContactDetailViewProps {
@@ -273,14 +273,14 @@ export function ContactDetailView({
   );
 
   async function handleToggleUnsubscribe() {
-    if (!contactId || !accountId) return;
+    if (!contactId) return;
     setSavingTags(true);
     try {
       if (isUnsubscribed) {
-        await removeUnsubscribeTag(supabase, accountId, contactId);
+        await setOptOut(contactId, 'resubscribe');
         toast.success('Client resubscribed to WhatsApp messaging');
       } else {
-        await tagContactAsUnsubscribed(supabase, accountId, contactId);
+        await setOptOut(contactId, 'opt_out');
         toast.success('Client marked as unsubscribed (opted out of bulk messaging)');
       }
       await fetchTags();

@@ -135,7 +135,7 @@ export async function classifyCallbackIntent(config: AiConfig, text: string, cha
 }
 
 /** The last few messages before this one (oldest first). */
-async function recentChat(db: SupabaseClient, conversationId: string, waMessageId: string): Promise<ChatLine[]> {
+export async function recentChat(db: SupabaseClient, conversationId: string, waMessageId: string): Promise<ChatLine[]> {
   const { data } = await db
     .from('messages')
     .select('sender_type, content_text, message_id')

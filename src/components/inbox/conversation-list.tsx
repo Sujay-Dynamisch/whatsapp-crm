@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
 import { Search, ChevronDown, X, Ban } from "lucide-react";
 import { WhatsAppIcon } from "@/components/inbox/whatsapp-icon";
-import { isContactUnsubscribed } from "@/lib/contacts/unsubscribe";
+import { isContactUnsubscribed, OPT_OUT_REVIEW_TAG } from "@/lib/contacts/unsubscribe";
 import { formatDistanceToNow } from "date-fns";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
@@ -530,6 +530,7 @@ const ConversationItem = memo(function ConversationItem({
   t,
   ownerName,
 }: ConversationItemProps) {
+  const tOptOut = useTranslations("Inbox.optOut");
   const contact = conversation.contact;
   const displayName = contact?.name || contact?.phone || t("unknown");
   const initials = displayName.charAt(0).toUpperCase();
@@ -545,6 +546,7 @@ const ConversationItem = memo(function ConversationItem({
     : "";
 
   const unsubscribed = isContactUnsubscribed(contact);
+  const checkOptOut = !unsubscribed && Boolean(contact?.tags?.some((tag) => tag?.name?.trim().toLowerCase() === OPT_OUT_REVIEW_TAG));
 
   return (
     <button
@@ -583,6 +585,11 @@ const ConversationItem = memo(function ConversationItem({
             {unsubscribed && (
               <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[9px] font-semibold bg-red-500/20 text-red-400 border border-red-500/30">
                 Stop
+              </span>
+            )}
+            {checkOptOut && (
+              <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/20 px-1.5 py-0.2 text-[9px] font-semibold text-amber-600 dark:text-amber-400">
+                {tOptOut("check")}
               </span>
             )}
           </div>

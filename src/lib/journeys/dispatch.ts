@@ -181,7 +181,7 @@ export interface ReregistrationInput {
 /** A re-registration this long after their last journey started = a new lead. */
 const FRESH_AFTER_MS = 15 * 24 * 3600e3;
 /** Funnel state cleared for a returning lead (plus each journey's exit tags). */
-const FUNNEL_RESET_TAGS = new Set(['paid', 'customer', 'manually_closed', 'closed_lost', 'payment_link_sent', 'callback_requested']);
+const FUNNEL_RESET_TAGS = new Set(['paid', 'customer', 'manually_closed', 'closed_lost', 'payment_link_sent', 'callback_requested', 'opt_out_review']);
 
 export async function restartJourneysOnReregistration(
   db: SupabaseClient,

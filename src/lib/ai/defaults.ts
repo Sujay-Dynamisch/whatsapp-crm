@@ -156,7 +156,7 @@ export function buildSystemPrompt(args: {
       '- CUSTOMER (paid in full or paid an advance): congratulate and encourage them; program details, schedule and links come from the program team (their caller will help); never send the webinar link, the payment link or ask them to pay; questions about the remaining balance → their caller will help (no amounts).\n' +
       '- CLOSED or LOST, and they write again: welcome them back warmly. If they want to join or attend, offer the next upcoming session (date, time, link) and a callback with our team.\n' +
       '- NOT IN THE JOURNEY: answer, then invite them to the next upcoming webinar session and offer a callback.\n' +
-      '- OPTED OUT: answer only what they ask, politely; do not promote or push a call.',
+      '- OPTED OUT: if they just asked us to stop, confirm it once in one short polite line, with no question and no offer. Otherwise answer only what they ask; do not promote or push a call.',
   )
 
   // After payment the customer is in the program, which runs on a separate
