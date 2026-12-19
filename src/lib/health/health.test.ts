@@ -106,6 +106,12 @@ describe('daily summary', () => {
     expect((await runDailySummaries(db(), new Date('2026-11-03T10:00:00Z'))).sent).toBe(0); // already sent today
   });
 
+  it('a short lead feed gap is not reported as failing', async () => {
+    tables.lead_sync_sources = [{ account_id: 'a1', enabled: true, last_report: { error: 'fetch failed', alerted: false } }];
+    await runDailySummaries(db(), new Date('2026-11-03T03:31:00Z'));
+    expect(tables.notifications[0].body).toContain('lead feed OK');
+  });
+
   it('a quiet day reads as all good', () => {
     expect(
       summaryText({ day: '2026-11-02', failed: 0, fixed: 0, still_open: 0, skipped_registrations: 0, lead_feed: 'ok', lead_feed_error: null })
