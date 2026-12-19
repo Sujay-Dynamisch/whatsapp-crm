@@ -418,6 +418,22 @@
       "filterUnassigned": "Sem responsável",
       "filterExpiring": "Janela fechando"
     },
+    "optOut": {
+      "check": "Sair?",
+      "mark": "Marcar como descadastrado",
+      "markHint": "Interrompe todas as mensagens automáticas e transmissões para esta pessoa",
+      "reviewTitle": "Este lead quer sair da lista?",
+      "reviewText": "A IA não tem certeza. Leia a conversa e decida. As mensagens automáticas continuam até lá.",
+      "confirm": "Marcar como descadastrado",
+      "keep": "Continuar enviando",
+      "optedOutTitle": "Descadastrado.",
+      "optedOutText": "Esta pessoa não recebe mensagens automáticas nem transmissões. Você ainda pode responder.",
+      "resubscribe": "Recadastrar",
+      "doneOptOut": "Marcado como descadastrado",
+      "doneKeep": "Mantido ativo",
+      "doneResubscribe": "Recadastrado",
+      "failed": "Não foi possível atualizar"
+    },
     "messageThread": {
       "backToConversations": "Voltar às conversas",
       "hideContactPanel": "Ocultar painel do contato",

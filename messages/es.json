@@ -418,6 +418,22 @@
       "filterUnassigned": "Sin asignar",
       "filterExpiring": "Ventana a punto de cerrar"
     },
+    "optOut": {
+      "check": "¿Baja?",
+      "mark": "Marcar como baja",
+      "markHint": "Detiene todos los mensajes automáticos y difusiones a esta persona",
+      "reviewTitle": "¿Esta persona quiere darse de baja?",
+      "reviewText": "La IA no está segura. Lee el chat y decide. Los mensajes automáticos continúan hasta entonces.",
+      "confirm": "Marcar como baja",
+      "keep": "Seguir enviando",
+      "optedOutTitle": "De baja.",
+      "optedOutText": "Esta persona no recibe mensajes automáticos ni difusiones. Aún puedes responderle tú.",
+      "resubscribe": "Volver a suscribir",
+      "doneOptOut": "Marcado como baja",
+      "doneKeep": "Sigue activo",
+      "doneResubscribe": "Suscrito de nuevo",
+      "failed": "No se pudo actualizar la baja"
+    },
     "messageThread": {
       "backToConversations": "Volver a las conversaciones",
       "hideContactPanel": "Ocultar panel del contacto",

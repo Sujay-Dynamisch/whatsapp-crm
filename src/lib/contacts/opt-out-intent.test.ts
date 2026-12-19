@@ -2,11 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/features-server', () => ({ accountHasFeature: vi.fn(async () => true) }));
 vi.mock('@/lib/ai/config', () => ({ loadAiConfig: vi.fn(async () => ({ apiKey: 'k', provider: 'groq', model: 'm' })) }));
-vi.mock('@/lib/contacts/unsubscribe', () => ({ tagContactAsUnsubscribed: vi.fn(async () => true) }));
+vi.mock('@/lib/contacts/unsubscribe', () => ({
+  OPT_OUT_REVIEW_TAG: 'opt_out_review',
+  tagContactAsUnsubscribed: vi.fn(async () => true),
+  tagContactForOptOutReview: vi.fn(async () => true),
+}));
 
 import { loadAiConfig } from '@/lib/ai/config';
-import { tagContactAsUnsubscribed } from '@/lib/contacts/unsubscribe';
-import { detectOptOut, isOptOut, parseOptOut, worthCheckingOptOut } from './opt-out-intent';
+import { tagContactAsUnsubscribed, tagContactForOptOutReview } from '@/lib/contacts/unsubscribe';
+import { decideOptOut, detectOptOut, parseOptOut, worthCheckingOptOut } from './opt-out-intent';
 
 let tags: string[] = [];
 const updates: unknown[] = [];
@@ -41,16 +45,18 @@ describe('worthCheckingOptOut', () => {
   });
 });
 
-describe('isOptOut', () => {
-  it('needs a confident answer', () => {
-    expect(isOptOut({ intent: 'stop_contact', confidence: 0.9 }, false)).toBe(true);
-    expect(isOptOut({ intent: 'stop_contact', confidence: 0.6 }, false)).toBe(false);
-    expect(isOptOut({ intent: 'other', confidence: 1 }, false)).toBe(false);
-    expect(isOptOut(null, false)).toBe(false);
+describe('decideOptOut', () => {
+  it('opts out only when clear, asks a person when not', () => {
+    expect(decideOptOut({ intent: 'stop_contact', confidence: 0.9 }, false)).toBe('opted_out');
+    expect(decideOptOut({ intent: 'stop_contact', confidence: 0.6 }, false)).toBe('review');
+    expect(decideOptOut({ intent: 'unsure', confidence: 0.95 }, false)).toBe('review');
+    expect(decideOptOut({ intent: 'unsure', confidence: 0.2 }, false)).toBe('none');
+    expect(decideOptOut({ intent: 'other', confidence: 1 }, false)).toBe('none');
+    expect(decideOptOut(null, false)).toBe('none');
   });
   it('a customer only opts out by asking for no contact', () => {
-    expect(isOptOut({ intent: 'not_interested', confidence: 0.95 }, true)).toBe(false);
-    expect(isOptOut({ intent: 'stop_contact', confidence: 0.95 }, true)).toBe(true);
+    expect(decideOptOut({ intent: 'not_interested', confidence: 0.95 }, true)).toBe('review');
+    expect(decideOptOut({ intent: 'stop_contact', confidence: 0.95 }, true)).toBe('opted_out');
   });
 });
 
@@ -62,24 +68,35 @@ it('parses fenced JSON and rejects anything else', () => {
 
 describe('detectOptOut', () => {
   it('tags the contact, ends the parked run and tells the caller', async () => {
-    expect(await detectOptOut(db, input, async () => ({ intent: 'stop_contact', confidence: 0.95 }))).toBe(true);
+    expect(await detectOptOut(db, input, async () => ({ intent: 'stop_contact', confidence: 0.95 }))).toBe('opted_out');
     expect(tagContactAsUnsubscribed).toHaveBeenCalledWith(db, 'a', 'c', undefined);
     expect(updates).toEqual([{ table: 'journey_enrollments', u: expect.objectContaining({ status: 'exited' }) }]);
-    expect(rpc).toHaveBeenCalledWith('notify_callback_owner', expect.objectContaining({ p_caller: 'caller-1' }));
+    expect(rpc).toHaveBeenCalledWith('notify_callback_owner', expect.objectContaining({ p_caller: 'caller-1', p_type: 'lead_returned' }));
   });
   it('changes nothing for an ordinary message, an AI error, a slow AI or no AI', async () => {
-    expect(await detectOptOut(db, input, async () => ({ intent: 'other', confidence: 0.99 }))).toBe(false);
-    expect(await detectOptOut(db, input, async () => { throw new Error('quota'); })).toBe(false);
-    expect(await detectOptOut(db, input, () => new Promise(() => {}), 10)).toBe(false);
+    expect(await detectOptOut(db, input, async () => ({ intent: 'other', confidence: 0.99 }))).toBe('none');
+    expect(await detectOptOut(db, input, async () => { throw new Error('quota'); })).toBe('none');
+    expect(await detectOptOut(db, input, () => new Promise(() => {}), 10)).toBe('none');
     vi.mocked(loadAiConfig).mockResolvedValueOnce(null);
-    expect(await detectOptOut(db, input, async () => ({ intent: 'stop_contact', confidence: 1 }))).toBe(false);
+    expect(await detectOptOut(db, input, async () => ({ intent: 'stop_contact', confidence: 1 }))).toBe('none');
     expect(tagContactAsUnsubscribed).not.toHaveBeenCalled();
     expect(updates).toEqual([]);
+  });
+  it('unsure: asks the caller once, and the journey keeps running', async () => {
+    const unsure = async () => ({ intent: 'unsure' as const, confidence: 0.8 });
+    expect(await detectOptOut(db, input, unsure)).toBe('review');
+    expect(tagContactForOptOutReview).toHaveBeenCalledTimes(1);
+    expect(tagContactAsUnsubscribed).not.toHaveBeenCalled();
+    expect(updates).toEqual([]);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    tags = ['opt_out_review'];
+    expect(await detectOptOut(db, input, unsure)).toBe('review');
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
   it('does not ask the AI again for someone already opted out', async () => {
     tags = ['unsubscribe'];
     const classify = vi.fn();
-    expect(await detectOptOut(db, input, classify)).toBe(false);
+    expect(await detectOptOut(db, input, classify)).toBe('none');
     expect(classify).not.toHaveBeenCalled();
   });
 });
