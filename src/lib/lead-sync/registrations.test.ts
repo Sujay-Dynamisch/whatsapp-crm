@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const contacts = vi.hoisted(() => ({ created: new Map<string, boolean>() }));
@@ -134,8 +134,18 @@ describe('lead sync → journeys', () => {
     expect(health.leadFeedChanged).toHaveBeenCalledWith(expect.anything(), 'acct', 'source responded 500', null);
     vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
     sourceReport = null;
-    await runLeadSync(fakeDb(), NOW);
+    // A short gap: nobody is told yet.
+    const first = (await runLeadSync(fakeDb(), NOW)).acct;
+    expect(first).toEqual({ error: 'source responded 503', failing_since: NOW.toISOString(), alerted: false });
+    expect(health.leadFeedChanged).toHaveBeenLastCalledWith(expect.anything(), 'acct', null, null);
+    // Still failing 15 minutes later: admins are told, once.
+    sourceReport = first;
+    const later = (await runLeadSync(fakeDb(), new Date(NOW.getTime() + 15 * 60_000))).acct;
+    expect(later).toMatchObject({ failing_since: NOW.toISOString(), alerted: true });
     expect(health.leadFeedChanged).toHaveBeenLastCalledWith(expect.anything(), 'acct', null, 'source responded 503');
+    sourceReport = later;
+    await runLeadSync(fakeDb(), new Date(NOW.getTime() + 16 * 60_000));
+    expect(health.leadFeedChanged).toHaveBeenLastCalledWith(expect.anything(), 'acct', 'source responded 503', 'source responded 503');
   });
 });
 
@@ -156,14 +166,77 @@ describe('lead sync: website connection', () => {
   it('gives up after 3 tries and says why', async () => {
     const f = vi.fn().mockRejectedValue(timeout());
     vi.stubGlobal('fetch', f);
-    expect((await runLeadSync(fakeDb(), NOW)).acct).toEqual({ error: 'fetch failed (UND_ERR_CONNECT_TIMEOUT)' });
+    expect((await runLeadSync(fakeDb(), NOW)).acct).toMatchObject({ error: 'fetch failed (UND_ERR_CONNECT_TIMEOUT)' });
     expect(f).toHaveBeenCalledTimes(3);
   });
 
   it('does not repeat a request the website refused', async () => {
     const f = vi.fn(async () => new Response('no', { status: 401 }));
     vi.stubGlobal('fetch', f);
-    expect((await runLeadSync(fakeDb(), NOW)).acct).toEqual({ error: 'source responded 401' });
+    expect((await runLeadSync(fakeDb(), NOW)).acct).toMatchObject({ error: 'source responded 401' });
     expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  describe('with our site as the second way', () => {
+    const RELAY = 'https://app.example/api/internal/lead-feed';
+    const isRelay = (u: unknown) => String(u) === RELAY;
+    beforeEach(() => {
+      vi.stubEnv('LEAD_SYNC_RELAY_URL', RELAY);
+      vi.stubEnv('BROADCAST_SCHEDULER_SECRET', 'shh');
+    });
+    afterEach(() => void vi.unstubAllEnvs());
+
+    it('no answer from the website → reads the page through our site', async () => {
+      const f = vi.fn(async (u: unknown, _init?: RequestInit) => {
+        if (isRelay(u)) return page();
+        throw timeout();
+      });
+      vi.stubGlobal('fetch', f);
+      expect((await runLeadSync(fakeDb(), NOW)).acct).toMatchObject({ relayed: true, errors: [] });
+      expect(f).toHaveBeenCalledTimes(2);
+      const init = f.mock.calls[1][1]!;
+      expect(JSON.parse(init.body as string)).toEqual({ account_id: 'acct', page: 1 });
+      expect(init.headers).toMatchObject({ 'x-broadcast-scheduler-secret': 'shh' });
+    });
+
+    it('our site failing too → keeps trying the website directly', async () => {
+      const f = vi.fn(async (u: unknown) => {
+        if (isRelay(u)) return new Response('no', { status: 502 });
+        throw timeout();
+      });
+      vi.stubGlobal('fetch', f);
+      expect((await runLeadSync(fakeDb(), NOW)).acct).toMatchObject({ error: 'fetch failed (UND_ERR_CONNECT_TIMEOUT)' });
+      expect(f.mock.calls.filter(([u]) => isRelay(u))).toHaveLength(1);
+      expect(f).toHaveBeenCalledTimes(3);
+    });
+
+    it('a later page asks our site once, then the website', async () => {
+      let relays = 0;
+      const full = Array.from({ length: 50 }, (_, i) => ({ _id: `x${i}`, whatsappNumber: '1', createdAt: '2026-11-02T04:58:00Z' }));
+      const f = vi.fn(async (u: unknown) => {
+        if (!isRelay(u)) throw timeout();
+        return ++relays === 1 ? new Response(JSON.stringify({ data: full, totalPages: 2 })) : new Response('no', { status: 502 });
+      });
+      vi.stubGlobal('fetch', f);
+      expect((await runLeadSync(fakeDb(), NOW)).acct).toHaveProperty('error');
+      expect(relays).toBe(2);
+    });
+
+    it('blocked (403) → our site; any other refusal is final', async () => {
+      const f = vi.fn(async (u: unknown) => (isRelay(u) ? page() : new Response('no', { status: 403 })));
+      vi.stubGlobal('fetch', f);
+      expect((await runLeadSync(fakeDb(), NOW)).acct).toMatchObject({ relayed: true });
+      const g = vi.fn(async (_u: unknown) => new Response('no', { status: 401 }));
+      vi.stubGlobal('fetch', g);
+      expect((await runLeadSync(fakeDb(), NOW)).acct).toMatchObject({ error: 'source responded 401' });
+      expect(g).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not used while the website answers', async () => {
+      const f = vi.fn(async (_u: unknown) => page());
+      vi.stubGlobal('fetch', f);
+      expect((await runLeadSync(fakeDb(), NOW)).acct).not.toHaveProperty('relayed');
+      expect(f.mock.calls.some(([u]) => isRelay(u))).toBe(false);
+    });
   });
 });
