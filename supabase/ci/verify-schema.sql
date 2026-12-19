@@ -367,6 +367,14 @@ BEGIN
     RAISE EXCEPTION 'lead_archive_candidates still archives part-paid leads — migration 117 did not apply';
   END IF;
 
+  -- 118: WhatsApp token / balance alerts. Members read, only the server writes.
+  IF to_regclass('public.whatsapp_monitor') IS NULL
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.whatsapp_monitor'::regclass)
+     OR NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'whatsapp_monitor' AND cmd = 'SELECT')
+     OR EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'whatsapp_monitor' AND cmd <> 'SELECT') THEN
+    RAISE EXCEPTION 'whatsapp_monitor missing or writable by members — migration 118 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

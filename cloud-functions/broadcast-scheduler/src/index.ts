@@ -46,6 +46,7 @@ import { runCallbackFollowUps } from '@/lib/callbacks/followups';
 import { runScheduledResends } from '@/lib/failed-messages/service';
 import { TICK_HEARTBEAT, recordHeartbeat, runDailySummaries } from '@/lib/health/health';
 import { runLeadSync } from '@/lib/lead-sync/registrations';
+import { runWhatsAppMonitor } from '@/lib/whatsapp/monitor';
 
 // Shared app modules (flows/ai admin clients used by engineSendText)
 // read the Next.js variable name.
@@ -237,7 +238,9 @@ export async function journeyTick(req: Req, res: Res): Promise<void> {
     const health = await timed('health', () => runDailySummaries(s.db)).catch(errOf);
     // Last: proves this tick ran end to end (the app warns after 10 min without).
     await timed('heartbeat', () => recordHeartbeat(s.db, TICK_HEARTBEAT, { claimed: report.claimed, errors: report.errors.length, engine: ENGINE_VERSION }));
-    console.log(JSON.stringify({ fn: 'journeyTick', ms, ...report, webinarMoves, webinarGapAlerts, leadSync, callbacks, resends, health }));
+    // After the heartbeat: a slow Meta must not look like a stopped scheduler.
+    const whatsapp = await timed('whatsapp', () => runWhatsAppMonitor(s.db)).catch(errOf);
+    console.log(JSON.stringify({ fn: 'journeyTick', ms, ...report, webinarMoves, webinarGapAlerts, leadSync, callbacks, resends, health, whatsapp }));
     res.status(200).json(report);
   } catch (err) {
     console.error('[journeyTick]', err);

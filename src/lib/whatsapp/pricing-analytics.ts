@@ -28,12 +28,12 @@ async function graphGet(url: string, token: string): Promise<Record<string, unkn
   return body;
 }
 
-/** Daily cost points for [startSec, endSec) (all pages). */
-export async function fetchPricingAnalytics(wabaId: string, token: string, startSec: number, endSec: number): Promise<PricingPoint[]> {
+/** Cost points (daily buckets by default) for [startSec, endSec) (all pages). */
+export async function fetchPricingAnalytics(wabaId: string, token: string, startSec: number, endSec: number, granularity: 'DAILY' | 'HALF_HOUR' = 'DAILY'): Promise<PricingPoint[]> {
   const out: PricingPoint[] = [];
   for (let s = startSec; s < endSec; s += WINDOW_S) {
     const e = Math.min(endSec, s + WINDOW_S);
-    const fields = `pricing_analytics.start(${s}).end(${e}).granularity(DAILY).dimensions(["PRICING_CATEGORY","PRICING_TYPE"])`;
+    const fields = `pricing_analytics.start(${s}).end(${e}).granularity(${granularity}).dimensions(["PRICING_CATEGORY","PRICING_TYPE"])`;
     const body = await graphGet(`${META_API_BASE}/${wabaId}?fields=${encodeURIComponent(fields)}`, token);
     let page = body.pricing_analytics as { data?: { data_points?: PricingPoint[] }[]; paging?: { next?: string } } | undefined;
     for (let guard = 0; page && guard < 50; guard++) {
