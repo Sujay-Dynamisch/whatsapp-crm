@@ -29,6 +29,7 @@ import {
   phoneNumberBelongsToWaba,
 } from '@/lib/whatsapp/waba-pairing'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
+import { checkToken, monitorView } from '@/lib/whatsapp/monitor'
 import { resolveVerifyTokenForSave } from '@/lib/whatsapp/verify-token'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
@@ -698,6 +699,14 @@ export async function POST(request: Request) {
       }
     }
 
+    // Ask Meta about the new token now: clears an "expired" alert at once and
+    // lets the UI warn when the token isn't a never-expiring one.
+    const tokenCheck = await checkToken(supabaseAdmin(), accountId).catch((err: unknown) => {
+      console.warn('[whatsapp/config] token check skipped:', err instanceof Error ? err.message : err)
+      return null
+    })
+    const token = tokenCheck ? monitorView(tokenCheck).token : null
+
     if (registrationError) {
       // Save succeeded but the number isn't actually live. Return
       // 200 with a structured error so the UI can show the specific
@@ -710,12 +719,14 @@ export async function POST(request: Request) {
         error: registrationError,
         meta: registrationMeta,
         phone_info: phoneInfo,
+        token,
       })
     }
 
     return NextResponse.json({
       success: true,
       saved: true,
+      token,
       registered: registeredAt != null,
       // Credentials are valid and saved, but inbound webhook
       // registration was skipped because no PIN was supplied (e.g. a

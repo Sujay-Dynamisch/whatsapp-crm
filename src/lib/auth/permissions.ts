@@ -180,6 +180,7 @@ const PATH_RULES: { prefix: string; area: Area; exact?: boolean }[] = [
   { prefix: '/api/health', area: 'failed_messages' },
   { prefix: '/api/whatsapp/config', area: 'settings' },
   { prefix: '/api/whatsapp/quality', area: 'settings' },
+  { prefix: '/api/whatsapp/monitor', area: 'settings' },
   { prefix: '/api/quick-replies', area: 'settings' },
   { prefix: '/api/delivery-settings', area: 'settings' },
   { prefix: '/api/archives', area: 'settings' },
