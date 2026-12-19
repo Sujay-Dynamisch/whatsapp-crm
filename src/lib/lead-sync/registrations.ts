@@ -61,18 +61,42 @@ export function toInternationalPhone(raw: string | undefined): string | null {
   return null;
 }
 
+const FETCH_TRIES = 3;
+
+/**
+ * One page, tried up to 3 times: the website's server sometimes doesn't
+ * accept the connection, and a single miss used to fail the whole run and
+ * alert admins. Reading again is safe. A refusal (4xx) is not retried.
+ */
+async function fetchPage(url: URL, token: string | undefined): Promise<{ data?: Registration[]; totalPages?: number }> {
+  for (let attempt = 1; ; attempt++) {
+    let refused = false;
+    try {
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        refused = res.status < 500 && res.status !== 429;
+        throw new Error(`source responded ${res.status}`);
+      }
+      return await res.json();
+    } catch (err) {
+      const cause = (err as { cause?: { code?: string } } | null)?.cause?.code;
+      const message = `${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause})` : ''}`;
+      if (refused || attempt >= FETCH_TRIES) throw new Error(message);
+      console.warn(`[lead-sync] try ${attempt} of ${FETCH_TRIES} failed: ${message}`);
+    }
+  }
+}
+
 async function fetchRecent(url: string, token: string | undefined, since: number): Promise<Registration[]> {
   const out: Registration[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
     const u = new URL(url);
     u.searchParams.set('page', String(page));
     u.searchParams.set('limit', String(PAGE_SIZE));
-    const res = await fetch(u, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) throw new Error(`source responded ${res.status}`);
-    const body = (await res.json()) as { data?: Registration[]; totalPages?: number };
+    const body = await fetchPage(u, token);
     const rows = body.data ?? [];
     let reachedOld = false;
     for (const r of rows) {
