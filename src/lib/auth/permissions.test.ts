@@ -63,6 +63,7 @@ describe('paths', () => {
     expect(areaForPath('/api/account/roles/abc')).toBe('members');
     expect(areaForPath('/api/account/api-keys')).toBe('api_access');
     expect(areaForPath('/api/archives')).toBe('settings');
+    expect(areaForPath('/api/whatsapp/monitor')).toBe('settings');
     expect(areaForPath('/api/archives/00000000-0000-0000-0000-000000000000/download')).toBe('settings');
     expect(areaForPath('/dashboard')).toBeNull();
     expect(areaForPath('/notifications')).toBeNull();

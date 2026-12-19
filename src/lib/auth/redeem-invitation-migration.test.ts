@@ -41,6 +41,8 @@ const tablesWithoutDomainData = new Set([
   "conversions",
   // 116: archive files exist only alongside contacts, which archiving keeps (guarded via contacts).
   "lead_archives",
+  // 118: token / balance alert state (settings, no customer data).
+  "whatsapp_monitor",
 ]);
 
 function accountScopedTables(): Set<string> {

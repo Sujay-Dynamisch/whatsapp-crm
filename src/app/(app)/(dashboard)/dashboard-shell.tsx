@@ -8,6 +8,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { AccountAccessAlert } from "@/components/layout/account-access-alert";
 import { HealthBanner } from "@/components/layout/health-banner";
+import { WhatsAppBanner } from "@/components/layout/whatsapp-banner";
 import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
 import { BrowserNotificationsListener } from "@/components/notifications/browser-notifications-listener";
 import { LeadAlertsListener } from "@/components/notifications/lead-alerts-listener";
@@ -67,6 +68,8 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
           <AccountAccessAlert />
           {/* Owners/admins: scheduler stopped / lead feed failing (060). */}
           <HealthBanner />
+          {/* Owners/admins: WhatsApp token expired / Meta payment due (118). */}
+          <WhatsAppBanner />
           {/* Ask once to turn on browser notifications (snoozable). */}
           <EnableNotificationsPrompt />
           <FeatureGate>{children}</FeatureGate>
