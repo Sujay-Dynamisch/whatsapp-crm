@@ -12,6 +12,11 @@ const UNSUBSCRIBE_PATTERNS = [
   /^\s*(please|pls)\s+stop\b/i,
   /^\s*don'?t\s+send\s+(me\s+)?messages?\b/i,
   /^\s*no\s+more\s+messages?\b/i,
+  // "Please don't contact me unless I do" / "… and don't message me again",
+  // but not "don't message after 10 pm". Anything less literal is read by
+  // the AI (opt-out-intent.ts); these work even when the AI is off or down.
+  /(?:^|[.,!\n]\s*|\b(?:please|pls|plz|kindly|and)\s+)(?:do\s*n[o'’]?t|do\s+not)\s+(?:contact|message|msg|text|disturb|spam)\s+me\b(?![\s\S]*\b(?:before|after|till|until|today|tomorrow|now|between)\b)/i,
+  /^\s*(?:please|pls|plz|kindly)?\s*(?:remove|delete)\s+my\s+(?:number|no|contact)\b/i,
 ];
 
 /**
