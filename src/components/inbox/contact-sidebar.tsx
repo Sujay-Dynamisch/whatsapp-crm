@@ -20,7 +20,8 @@ import {
   UserCheck,
   Loader2,
 } from "lucide-react";
-import { isContactUnsubscribed, tagContactAsUnsubscribed, removeUnsubscribeTag } from "@/lib/contacts/unsubscribe";
+import { isContactUnsubscribed } from "@/lib/contacts/unsubscribe";
+import { OPT_OUT_CHANGED, setOptOut } from "@/lib/contacts/opt-out-client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -85,30 +86,29 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
   }, [contact]);
 
   const handleToggleUnsubscribe = useCallback(async () => {
-    if (!contact || !accountId) return;
+    if (!contact) return;
     setTogglingUnsubscribe(true);
-    const supabase = createClient();
     try {
       if (unsubscribed) {
-        await removeUnsubscribeTag(supabase, accountId, contact.id);
+        await setOptOut(contact.id, "resubscribe");
         toast.success("Client resubscribed to WhatsApp messaging");
       } else {
-        await tagContactAsUnsubscribed(supabase, accountId, contact.id);
+        await setOptOut(contact.id, "opt_out");
         toast.success("Client marked as unsubscribed (opted out of bulk messaging)");
       }
-      await fetchContactData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update unsubscribe status");
     } finally {
       setTogglingUnsubscribe(false);
     }
-  }, [contact, accountId, unsubscribed, fetchContactData]);
+  }, [contact, unsubscribed]);
 
   // Load on contact change. setContactData/setTags run inside async
   // Supabase callbacks, not synchronously in the effect body.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchContactData();
+    window.addEventListener(OPT_OUT_CHANGED, fetchContactData);
+    return () => window.removeEventListener(OPT_OUT_CHANGED, fetchContactData);
   }, [fetchContactData]);
 
   const handleCopyPhone = useCallback(async () => {

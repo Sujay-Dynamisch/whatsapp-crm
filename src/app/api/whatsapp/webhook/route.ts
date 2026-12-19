@@ -957,7 +957,7 @@ async function processMessage(
   const typedText = message.type === 'text' ? contentText ?? message.text?.body ?? '' : transcript ?? ''
   const optedOut =
     !skipAuto && !interactiveReplyId && typedText.trim() && !isUnsubscribeText(typedText)
-      ? await timed('opt_out_intent', () =>
+      ? (await timed('opt_out_intent', () =>
           detectOptOut(supabaseAdmin(), {
             accountId,
             contactId: contactRecord.id,
@@ -966,7 +966,7 @@ async function processMessage(
             text: typedText,
             ownerUserId: configOwnerUserId,
           })
-        )
+        )) === 'opted_out'
       : false
 
   // Journeys (migration 050): any customer message resumes their "wait

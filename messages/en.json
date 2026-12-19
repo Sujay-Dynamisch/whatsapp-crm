@@ -417,6 +417,22 @@
       "filterUnassigned": "Unassigned",
       "filterExpiring": "Reply window closing"
     },
+    "optOut": {
+      "check": "Opt-out?",
+      "mark": "Mark opted out",
+      "markHint": "Stops all automatic messages and broadcasts to this person",
+      "reviewTitle": "Does this lead want to opt out?",
+      "reviewText": "The AI isn't sure. Read the chat and decide. Automatic messages continue until you do.",
+      "confirm": "Mark opted out",
+      "keep": "Keep messaging",
+      "optedOutTitle": "Opted out.",
+      "optedOutText": "No automatic messages or broadcasts go to this person. You can still reply yourself.",
+      "resubscribe": "Resubscribe",
+      "doneOptOut": "Marked as opted out",
+      "doneKeep": "Kept active",
+      "doneResubscribe": "Resubscribed",
+      "failed": "Could not update the opt-out"
+    },
     "messageThread": {
       "backToConversations": "Back to conversations",
       "hideContactPanel": "Hide contact panel",
