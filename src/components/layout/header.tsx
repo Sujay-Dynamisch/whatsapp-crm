@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ModeToggle } from "@/components/layout/mode-toggle";
+import { WhatsAppAlertPills } from "@/components/layout/whatsapp-banner";
 
 const pageTitles: Record<string, string> = {
   "/dashboard": "dashboard",
@@ -102,6 +103,8 @@ export function Header({ onOpenSidebar }: HeaderProps) {
             {priority > 0 ? `${priority} priority callback${priority === 1 ? "" : "s"}` : "No priority callbacks"}
           </Link>
         )}
+        {/* Admins: WhatsApp token expired / expiring, Meta payment due (118). */}
+        <WhatsAppAlertPills />
         {/* Admins: the next webinar session isn't scheduled yet / leads are waiting for one. */}
         {gap && (gap.nextDayMissing || gap.queued > 0) && (
           <Link
