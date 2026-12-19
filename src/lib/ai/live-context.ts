@@ -134,7 +134,7 @@ async function leadSection(db: SupabaseClient, accountId: string, contactId: str
       .gte('created_at', new Date(now.getTime() - 7 * 864e5).toISOString()),
   ]);
   let status: string;
-  if (has('unsubscribe')) status = 'OPTED OUT — they sent STOP; answer only what they ask, never promote.';
+  if (has('unsubscribe')) status = 'OPTED OUT — they asked us not to message them; answer only what they ask, never promote.';
   else if (has('paid') || (fullyPaid ?? 0) > 0) status = 'CUSTOMER — paid in full, enrolled in the program.';
   else if (has('customer')) status = 'CUSTOMER — paid an advance; the remaining balance is handled by their caller.';
   else if (has('payment_screenshot')) status = 'SAID THEY PAID — sent a payment screenshot; the team is verifying it (not confirmed yet).';
