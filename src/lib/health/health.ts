@@ -5,7 +5,7 @@
 //                     app warns admins when it hasn't run for 10 minutes
 //                     (a stopped scheduler can't raise its own alarm).
 //   * lead feed     — the website lead sync notifies owners/admins when
-//                     a source starts failing and when it recovers.
+//                     a source has failed for 15 minutes and when it recovers.
 //   * daily summary — once a day after 9 AM IST, owners/admins get
 //                     yesterday's numbers: failed messages (and how many
 //                     were fixed), skipped registrations, lead feed state.
@@ -17,6 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { isFeatureEnabled } from '@/lib/features';
 import { accountHasFeature } from '@/lib/features-server';
 import { listFailed } from '@/lib/failed-messages/service';
+import { feedDownError } from '@/lib/lead-sync/feed-state';
 
 export const TICK_HEARTBEAT = 'journey_tick';
 /** No tick for this long = the scheduler is down. */
@@ -52,7 +53,7 @@ export async function notifyAccountAdmins(
   return rows.length;
 }
 
-/** Lead sync: a source just started failing or recovered → tell admins (feature on only). */
+/** Lead sync: a source just went down (see feed-state) or recovered → tell admins (feature on only). */
 export async function leadFeedChanged(
   db: SupabaseClient,
   accountId: string,
@@ -114,8 +115,8 @@ export async function buildSummary(db: SupabaseClient, accountId: string, now: D
     .gte('created_at', y.from)
     .lt('created_at', y.to);
   const { data: sources } = await db.from('lead_sync_sources').select('enabled, last_report').eq('account_id', accountId);
-  const live = ((sources ?? []) as { enabled: boolean; last_report: { error?: string } | null }[]).filter((s) => s.enabled);
-  const err = live.map((s) => s.last_report?.error).find(Boolean) ?? null;
+  const live = ((sources ?? []) as { enabled: boolean; last_report: { error?: string; alerted?: boolean } | null }[]).filter((s) => s.enabled);
+  const err = live.map((s) => feedDownError(s.last_report)).find(Boolean) ?? null;
   return {
     day: y.day,
     failed: failed.stats.failed,
