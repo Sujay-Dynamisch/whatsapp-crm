@@ -4182,7 +4182,10 @@
   "WhatsAppMonitor": {
     "tokenInvalid": "WhatsApp is not sending: the access token has expired. Create a new token in Meta with expiry “Never” and save it here.",
     "tokenExpiring": "The WhatsApp access token expires on {date}. After that no messages go out. Create a new token with expiry “Never”.",
-    "updateToken": "Update token",
+    "pillTokenInvalid": "WhatsApp stopped: token expired",
+    "pillTokenExpiring": "Token expires {date}",
+    "pillBillDeclined": "WhatsApp blocked: pay Meta",
+    "pillBill": "Meta balance {balance} of {limit}",
     "billWarn": "Your unpaid WhatsApp balance is about {balance} of {limit}. Pay in Meta before messages are declined.",
     "billLimit": "Your unpaid WhatsApp balance has reached about {balance} (limit {limit}). Meta will decline messages until you pay.",
     "billDeclined": "Meta is declining WhatsApp messages because a payment is due. Pay in Meta, then mark it as paid.",
