@@ -8,6 +8,7 @@ import { NextResponse } from 'next/server';
 
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 import { STALE_TICK_MS, TICK_HEARTBEAT } from '@/lib/health/health';
+import { feedDownError } from '@/lib/lead-sync/feed-state';
 
 export async function GET() {
   try {
@@ -19,8 +20,8 @@ export async function GET() {
       supabase.from('lead_sync_issues').select('id', { count: 'exact', head: true }).eq('account_id', accountId).is('resolved', null),
     ]);
     const lastTick = beat?.last_at ? Date.parse(beat.last_at as string) : null;
-    const feeds = ((sources ?? []) as { enabled: boolean; last_run_at: string | null; last_report: { error?: string } | null }[]).filter((s) => s.enabled);
-    const feedError = feeds.map((s) => s.last_report?.error).find(Boolean) ?? null;
+    const feeds = ((sources ?? []) as { enabled: boolean; last_run_at: string | null; last_report: { error?: string; alerted?: boolean } | null }[]).filter((s) => s.enabled);
+    const feedError = feeds.map((s) => feedDownError(s.last_report)).find(Boolean) ?? null;
     return NextResponse.json({
       scheduler: {
         last_at: beat?.last_at ?? null,

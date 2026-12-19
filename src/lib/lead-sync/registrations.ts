@@ -12,6 +12,8 @@
 // Configured per account in `lead_sync_sources` (migration 057); only
 // rows with enabled = true run — toggled from Settings → API.
 // LEAD_SYNC_SOURCE_TOKEN (optional env) is sent as "Authorization: Bearer …".
+// source.ts reads the pages, going through our own site when the website
+// can't be reached directly (LEAD_SYNC_RELAY_URL).
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -23,20 +25,11 @@ import {
 import { dispatchJourneyTrigger, restartJourneysOnReregistration } from '@/lib/journeys/dispatch';
 import { leadFeedChanged } from '@/lib/health/health';
 import { accountHasFeature } from '@/lib/features-server';
+import { feedDownError, feedFailure, type FeedFailure } from './feed-state';
+import { MAX_PAGES, PAGE_SIZE, sourceReader, type Registration } from './source';
 
 const LOOKBACK_MINUTES = 60;
-const PAGE_SIZE = 50;
-const MAX_PAGES = 5;
 const CITY_FIELD = 'City';
-
-interface Registration {
-  _id: string;
-  fullName?: string;
-  whatsappNumber?: string;
-  city?: string;
-  email?: string;
-  createdAt: string;
-}
 
 export interface LeadSyncReport {
   fetched: number;
@@ -47,6 +40,8 @@ export interface LeadSyncReport {
   skipped: number;
   /** Caller management: repeat registrations inside the 15-day window. */
   suppressed?: number;
+  /** Read through our own site: the website couldn't be reached directly. */
+  relayed?: boolean;
   errors: string[];
 }
 
@@ -61,42 +56,10 @@ export function toInternationalPhone(raw: string | undefined): string | null {
   return null;
 }
 
-const FETCH_TRIES = 3;
-
-/**
- * One page, tried up to 3 times: the website's server sometimes doesn't
- * accept the connection, and a single miss used to fail the whole run and
- * alert admins. Reading again is safe. A refusal (4xx) is not retried.
- */
-async function fetchPage(url: URL, token: string | undefined): Promise<{ data?: Registration[]; totalPages?: number }> {
-  for (let attempt = 1; ; attempt++) {
-    let refused = false;
-    try {
-      const res = await fetch(url, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!res.ok) {
-        refused = res.status < 500 && res.status !== 429;
-        throw new Error(`source responded ${res.status}`);
-      }
-      return await res.json();
-    } catch (err) {
-      const cause = (err as { cause?: { code?: string } } | null)?.cause?.code;
-      const message = `${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause})` : ''}`;
-      if (refused || attempt >= FETCH_TRIES) throw new Error(message);
-      console.warn(`[lead-sync] try ${attempt} of ${FETCH_TRIES} failed: ${message}`);
-    }
-  }
-}
-
-async function fetchRecent(url: string, token: string | undefined, since: number): Promise<Registration[]> {
+async function fetchRecent(reader: ReturnType<typeof sourceReader>, since: number): Promise<Registration[]> {
   const out: Registration[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const u = new URL(url);
-    u.searchParams.set('page', String(page));
-    u.searchParams.set('limit', String(PAGE_SIZE));
-    const body = await fetchPage(u, token);
+    const body = await reader.read(page);
     const rows = body.data ?? [];
     let reachedOld = false;
     for (const r of rows) {
@@ -126,22 +89,22 @@ async function cityFieldId(db: SupabaseClient, accountId: string, userId: string
 }
 
 /** Syncs every enabled source; one tiny query per tick when all are off. */
-export async function runLeadSync(db: SupabaseClient, now = new Date()): Promise<Record<string, LeadSyncReport | { error: string }>> {
+export async function runLeadSync(db: SupabaseClient, now = new Date()): Promise<Record<string, LeadSyncReport | FeedFailure>> {
   const { data: sources, error } = await db
     .from('lead_sync_sources')
     .select('account_id, source_url, tag, last_report')
     .eq('enabled', true);
   if (error) throw error;
 
-  const out: Record<string, LeadSyncReport | { error: string }> = {};
+  const out: Record<string, LeadSyncReport | FeedFailure> = {};
   for (const s of sources ?? []) {
-    const report = await syncSource(db, s.account_id, s.source_url, s.tag, now).catch((err) => ({
-      error: err instanceof Error ? err.message : String(err),
-    }));
+    const previous = s.last_report as Partial<FeedFailure> | null;
+    const report = await syncSource(db, s.account_id, s.source_url, s.tag, now).catch((err) =>
+      feedFailure(previous, err instanceof Error ? err.message : String(err), now)
+    );
     out[s.account_id] = report;
-    // Alert admins when the feed starts failing / recovers (migration 060).
-    const before = (s.last_report as { error?: string } | null)?.error ?? null;
-    await leadFeedChanged(db, s.account_id, before, 'error' in report ? report.error : null);
+    // Alert admins when the feed is down (failing for 15 minutes) / recovers (migration 060).
+    await leadFeedChanged(db, s.account_id, feedDownError(previous), 'error' in report ? feedDownError(report) : null);
     await db
       .from('lead_sync_sources')
       .update({ last_run_at: now.toISOString(), last_report: report })
@@ -158,7 +121,9 @@ async function syncSource(
   now: Date
 ): Promise<LeadSyncReport> {
   const report: LeadSyncReport = { fetched: 0, created: 0, existing: 0, restarted: 0, skipped: 0, errors: [] };
-  const regs = await fetchRecent(url, process.env.LEAD_SYNC_SOURCE_TOKEN, now.getTime() - LOOKBACK_MINUTES * 60_000);
+  const reader = sourceReader(accountId, url);
+  const regs = await fetchRecent(reader, now.getTime() - LOOKBACK_MINUTES * 60_000);
+  if (reader.relayed) report.relayed = true;
   report.fetched = regs.length;
   if (!regs.length) return report;
 
