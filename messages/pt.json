@@ -4186,7 +4186,10 @@
   "WhatsAppMonitor": {
     "tokenInvalid": "O WhatsApp não está enviando: o token de acesso expirou. Crie um novo token na Meta com validade “Nunca” e salve aqui.",
     "tokenExpiring": "O token de acesso do WhatsApp expira em {date}. Depois disso nenhuma mensagem será enviada. Crie um novo token com validade “Nunca”.",
-    "updateToken": "Atualizar token",
+    "pillTokenInvalid": "WhatsApp parado: token expirado",
+    "pillTokenExpiring": "O token expira em {date}",
+    "pillBillDeclined": "WhatsApp bloqueado: pague a Meta",
+    "pillBill": "Saldo da Meta {balance} de {limit}",
     "billWarn": "Seu saldo em aberto do WhatsApp é de cerca de {balance} de {limit}. Pague na Meta antes que as mensagens sejam recusadas.",
     "billLimit": "Seu saldo em aberto do WhatsApp chegou a cerca de {balance} (limite {limit}). A Meta recusará as mensagens até você pagar.",
     "billDeclined": "A Meta está recusando mensagens do WhatsApp porque há um pagamento pendente. Pague na Meta e depois marque como pago.",

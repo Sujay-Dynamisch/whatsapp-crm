@@ -4186,7 +4186,10 @@
   "WhatsAppMonitor": {
     "tokenInvalid": "WhatsApp 메시지가 발송되지 않습니다. 액세스 토큰이 만료되었습니다. Meta에서 만료 기간을 “만료 안 함”으로 새 토큰을 만들어 여기에 저장하세요.",
     "tokenExpiring": "WhatsApp 액세스 토큰이 {date}에 만료됩니다. 이후에는 메시지가 발송되지 않습니다. “만료 안 함” 토큰을 새로 만드세요.",
-    "updateToken": "토큰 업데이트",
+    "pillTokenInvalid": "WhatsApp 중지: 토큰 만료",
+    "pillTokenExpiring": "토큰 만료: {date}",
+    "pillBillDeclined": "WhatsApp 차단: Meta 결제 필요",
+    "pillBill": "Meta 잔액 {balance} / {limit}",
     "billWarn": "WhatsApp 미납 잔액이 {limit} 중 약 {balance}입니다. 메시지가 거부되기 전에 Meta에서 결제하세요.",
     "billLimit": "WhatsApp 미납 잔액이 약 {balance}에 도달했습니다(한도 {limit}). 결제할 때까지 Meta가 메시지를 거부합니다.",
     "billDeclined": "결제가 필요하여 Meta가 WhatsApp 메시지를 거부하고 있습니다. Meta에서 결제한 후 결제 완료로 표시하세요.",
