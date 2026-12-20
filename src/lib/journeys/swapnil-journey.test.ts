@@ -646,7 +646,7 @@ describe('conversion menu', () => {
     expect(sent.at(-1)!.text).toContain('quick call');
   });
 
-  it('2 / testimonials → testimonials + disclaimer → 24h → T5 re-prompt once → 48h → Stage C', async () => {
+  it('2 / testimonials → testimonials + disclaimer → one free reminder inside 24h → 48h → Stage C', async () => {
     await register('2026-11-02 10:00');
     await reply('I attended', '2026-11-03 08:00');
     await reply('2'); // See testimonials
@@ -654,10 +654,57 @@ describe('conversion menu', () => {
     await runUntil('2026-11-25 00:00');
     expect(log(4)).toEqual([
       'Tue 03 08:00 text:Testimonials: Priya lost 8 kg; Rahul got fit.',
-      'Wed 04 08:00 sg_testimonial_reprompt',
+      'Tue 03 20:30 text:Hi Asha,', // 20h later is 4 AM → the evening before
       ...['Fri 06', 'Mon 09', 'Thu 12'].map((d) => `${d} 11:00 sg_nurture_coldlead`),
     ]);
-    expect(templates('sg_testimonial_reprompt')).toHaveLength(1);
+    expect(templates('sg_testimonial_reprompt')).toHaveLength(0); // no Marketing template
+  });
+
+  const isReminder = (m: { text?: string }) => Boolean(m.text?.includes('Now it’s your turn'));
+
+  it('the testimonial reminder always goes out once, in daytime, inside the 24h window — whenever they ask', async () => {
+    for (let hour = 0; hour < 24; hour++) {
+      for (const k of ['journey_enrollments', 'journey_events', 'journey_messages', 'messages', 'contact_tags']) tables[k] = [];
+      sent = [];
+      await register('2026-11-02 10:00');
+      await runUntil(new Date(ist('2026-11-03 07:00').getTime() + (hour + 0.5) * H));
+      await tap('Want to see testimonials');
+      const askedAt = clock.getTime();
+      await runUntil(new Date(askedAt + 30 * H));
+      const got = sent.filter(isReminder);
+      const when = `asked ${label(new Date(askedAt))} → ${got.map((m) => label(m.at))}`;
+      expect(got, when).toHaveLength(1);
+      expect(istHour(got[0].at), when).toBeGreaterThanOrEqual(DAY_START_HOUR);
+      expect(istHour(got[0].at), when).toBeLessThan(DAY_END_HOUR);
+      expect(got[0].at.getTime() - askedAt, when).toBeGreaterThanOrEqual(10 * H);
+      expect(got[0].at.getTime() - askedAt, when).toBeLessThan(23.6 * H); // 23.5h + the tick
+    }
+  }, 120_000);
+
+  it('reminder buttons: “Ready to Join” → payment link; “Talk to my team” → callback', async () => {
+    await register('2026-11-02 10:00');
+    await tap('Want to see testimonials', '2026-11-03 14:00');
+    await runUntil('2026-11-04 10:30');
+    expect(sent.filter(isReminder)).toHaveLength(1);
+    expect(sent.at(-1)!.text).toContain('[Ready to Join | Talk to my team]');
+    await tap('Ready to Join', '2026-11-04 10:40');
+    expect(sent.at(-1)!.text).toContain(LINKS.pay);
+
+    await register('2026-11-02 10:00', 'c2');
+    await tap('Want to see testimonials', '2026-11-04 14:00', 'c2');
+    await runUntil('2026-11-05 10:30');
+    await tap('Talk to my team', '2026-11-05 10:40', 'c2');
+    expect(hasTag('callback_requested', 'c2')).toBe(true);
+  });
+
+  it('window already closed → no reminder, the follow-ups go on', async () => {
+    await register('2026-11-02 10:00');
+    await tap('Want to see testimonials', '2026-11-03 14:00');
+    tables.conversations[0].last_customer_message_at = ist('2026-11-03 02:00').toISOString();
+    await runUntil('2026-11-05 12:00');
+    expect(sent.filter(isReminder)).toHaveLength(0);
+    expect(log().at(-1)).toBe('Wed 04 11:00 sg_nurture_coldlead');
+    expect(run().status).toBe('waiting');
   });
 
   it('T5 “Request Callback” → handoff', async () => {
