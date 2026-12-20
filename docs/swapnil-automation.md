@@ -194,10 +194,10 @@ flowchart TD
 
 | Stage | Who | Template | Max sends | Gap |
 |---|---|---|---|---|
-| **A** | Never replied | `sg_nurture_prewebinar` (next session date/time/link) | 2 | 1st ≥24h, 2nd +4 days |
-| **B** | Replied, never used menu | `sg_nurture_postwebinar` (I'm Ready to Join · I Have Some Questions) | 3 | next 11 AM, then +3 days |
-| **C** | Used menu, no pay link | `sg_nurture_coldlead` | 3 | same as B |
-| **D** | Got pay link, no payment in 24h | `sg_testimonial_reprompt` (Ready to Join · Request Callback) | 3 | same as B |
+| **A** | Never replied | `sg_webinar_followup` (the check-in once more) | 1 | next 11 AM ≥24h after the first |
+| **B** | Replied, never used menu | `sg_registration_status` (Couldn't attend · Request a callback · Stop messages) | 3 | next 11 AM, then +3 days |
+| **C** | Used menu, no pay link | `sg_registration_status` | 3 | same as B |
+| **D** | Got pay link, no payment in 24h | `sg_payment_pending` (Complete payment · Request a callback · Not proceeding) | 3 | same as B |
 
 ```mermaid
 flowchart TD

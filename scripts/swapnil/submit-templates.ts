@@ -15,7 +15,42 @@ import { normalizeStatus } from '../../src/lib/whatsapp/template-status-normaliz
 const STOP = 'Reply STOP to opt out.';
 const qr = (...texts: string[]) => texts.map((text) => ({ type: 'QUICK_REPLY' as const, text }));
 
-const TEMPLATES: TemplatePayload[] = [
+const ALL_TEMPLATES: TemplatePayload[] = [
+  // Utility replacements for the post-webinar / cold-lead follow-ups
+  // (sg_nurture_postwebinar, sg_nurture_coldlead) and the unpaid-link one
+  // (sg_testimonial_reprompt): only the status of the lead's own
+  // registration / payment, nothing promotional. The button texts are ones
+  // the journey already routes.
+  {
+    name: 'sg_registration_status',
+    category: 'Utility',
+    language: 'en_US',
+    header_type: 'text',
+    header_content: 'Your Registration Status',
+    body_text: [
+      'Hi {{1}},',
+      'You registered for the Swapnil Gautam webinar on {{2}}. Your registration is still open because we have not recorded your next step.',
+      'Please choose an option below so we can update your registration.',
+      '— Team Swapnil Gautam',
+    ].join('\n\n'),
+    buttons: qr("Couldn't attend", 'Request a callback', 'Stop messages'),
+    sample_values: { body: ['Priya', 'Mon, 30 Nov'] },
+  },
+  {
+    name: 'sg_payment_pending',
+    category: 'Utility',
+    language: 'en_US',
+    header_type: 'text',
+    header_content: 'Payment Not Received',
+    body_text: [
+      'Hi {{1}},',
+      'You requested the payment link for the Revibe programme. We have not recorded your payment yet, so your enrolment is not complete.',
+      'Please choose an option below so we can update your request.',
+      '— Team Swapnil Gautam',
+    ].join('\n\n'),
+    buttons: qr('Complete payment', 'Request a callback', 'Not proceeding'),
+    sample_values: { body: ['Priya'] },
+  },
   // UTILITY versions of the messages the lead asked for (registration,
   // reminders for that webinar, a rebooked session). Meta's 131049
   // per-user limit only applies to MARKETING templates, and Meta moved
@@ -174,23 +209,6 @@ const TEMPLATES: TemplatePayload[] = [
     sample_values: { body: ['Priya', 'Mon, 30 Nov'] },
   },
   {
-    name: 'sg_webinar_reinvite',
-    category: 'Marketing',
-    language: 'en_US',
-    header_type: 'text',
-    header_content: 'Here’s Your Next Webinar Date',
-    body_text: [
-      'Hi {{1}},',
-      '🎉 You’re all set for the next Transformation Webinar with Swapnil Gautam.',
-      '📅 Date: {{2}}\n🕒 Time: {{3}}\n🔗 Join Here: {{4}}',
-      'This could be the session that changes your health. Don’t miss it!',
-      'See you there.',
-      '— Swapnil Gautam',
-      STOP,
-    ].join('\n\n'),
-    sample_values: { body: ['Priya', 'Sat, 24 Oct 2026', '3:00 PM IST', 'https://example.com/webinar'] },
-  },
-  {
     name: 'sg_testimonial_reprompt',
     category: 'Marketing',
     language: 'en_US',
@@ -207,22 +225,6 @@ const TEMPLATES: TemplatePayload[] = [
     ].join('\n\n'),
     buttons: qr('Ready to Join', 'Request Callback'),
     sample_values: { body: ['Priya'] },
-  },
-  {
-    name: 'sg_nurture_prewebinar',
-    category: 'Marketing',
-    language: 'en_US',
-    header_type: 'text',
-    header_content: 'We Missed You — Come Back',
-    body_text: [
-      'Hi {{1}},',
-      'Your next opportunity for your transformation is here! Join the next Transformation Webinar and make the most of it!',
-      '📅 Date: {{2}}\n🕒 Time: {{3}}\n🔗 Webinar link: {{4}}',
-      'Your spot is waiting!',
-      '— Swapnil Gautam',
-      STOP,
-    ].join('\n\n'),
-    sample_values: { body: ['Priya', 'Sat, 25 Oct 2026', '3:00 PM IST', 'https://example.com/webinar'] },
   },
   {
     name: 'sg_nurture_postwebinar',
@@ -283,6 +285,10 @@ const TEMPLATES: TemplatePayload[] = [
     sample_values: { body: ['Priya', 'https://example.com/pay'] },
   },
 ];
+
+// --only=name1,name2 limits the run to those templates.
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
+const TEMPLATES = only ? ALL_TEMPLATES.filter((t) => only.includes(t.name)) : ALL_TEMPLATES;
 
 async function main() {
   const submit = process.argv.includes('--submit');
@@ -346,7 +352,7 @@ async function main() {
         rejection_reason: null,
         last_submitted_at: new Date().toISOString(),
       },
-      { onConflict: 'user_id,name,language' }
+      { onConflict: 'account_id,name,language' }
     );
     console.log(
       `${submissionError ? 'FAIL' : 'ok  '}  ${p.name} → ${status}` +
