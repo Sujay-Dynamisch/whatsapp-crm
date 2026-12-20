@@ -216,6 +216,20 @@ return {
   step2_iso: iso(n2ok ? n2 : end),
 };`;
 
+// Testimonial reminder: a free message, so it must go out inside the 24-hour
+// window, which opens with the lead asking for the testimonials (now). ~20h
+// later; if that is night (9 PM–9 AM), at 9 AM when the window is still open
+// then, else at 8:30 PM the evening before.
+export const testimonialPlanCode = `${CLOCK}
+const t = NOW + 20 * H + IST; // IST wall clock as plain ms
+const d = Math.floor(t / DAY) * DAY, h = (t - d) / H;
+const latest = NOW + 23.5 * H + IST;
+const EVENING = ${DAY_END_HOUR - 0.5} * H, MORNING = ${DAY_START_HOUR} * H;
+let at = t;
+if (h >= ${DAY_END_HOUR}) at = d + DAY + MORNING <= latest ? d + DAY + MORNING : d + EVENING;
+else if (h < ${DAY_START_HOUR}) at = d + MORNING <= latest ? d + MORNING : d - DAY + EVENING;
+return { at: new Date(at - IST).toISOString() };`;
+
 export function buildJourney(tag: TagIds, ownerUserId: string, opts: { nurtureSpreadMin?: number } = {}): JourneyGraph {
   const nodes: JourneyNode[] = [];
   const add = <T extends JourneyNodeType>(id: string, type: T, label: string, config: NodeConfigs[T], next: Record<string, string> = {}) =>
@@ -512,14 +526,21 @@ export function buildJourney(tag: TagIds, ownerUserId: string, opts: { nurtureSp
   add('testi_real', 'condition', 'Not the placeholder?', { kind: 'expression', left: '{{ vars.testimonials_text }}', op: 'not_contains', right: 'PASTE' }, { yes: 'testi_send', no: 'testi_none' });
   add('testi_send', 'send_text', 'Send testimonials', {
     text: '{{ vars.testimonials_text }}\n\n_Results may vary from person to person._',
-  }, { next: 'reply_testi' });
+  }, { next: 'testi_plan' });
+  add('testi_plan', 'code', 'Plan reminder (daytime, inside 24h)', { code: testimonialPlanCode }, { success: 'reply_testi', error: 'reply_testi' });
   add('testi_none', 'send_buttons', 'No testimonials set: offer a call', {
     text: `Thank you for your interest, ${NAME}! 🙏\n\nOur team would love to share real success stories with you personally on a quick call.`,
     buttons: [{ title: 'Request a callback' }, { title: 'Ready to Join' }],
   }, { next: 'reply_testi_none' });
   add('reply_testi_none', 'wait_for_reply', 'Wait 24h after the call offer', { amount: 24, unit: 'hours' }, { replied: 't5_menu', timeout: 'c_slot' });
-  add('reply_testi', 'wait_for_reply', 'Wait 24h after testimonials', { amount: 24, unit: 'hours' }, { replied: 't5_menu', timeout: 't5_reprompt' });
-  add('t5_reprompt', 'send_template', 'Re-prompt: payment or callback', tpl('sg_testimonial_reprompt', [NAME]), { next: 'reply_t5' });
+  add('reply_testi', 'wait_for_reply', 'Wait ~20h after testimonials', { amount: 20, unit: 'hours', until: '{{ nodes.testi_plan.at }}' }, { replied: 't5_menu', timeout: 't5_open' });
+  // A free message with buttons, not a Marketing template: Meta blocked 4 in
+  // 10 of those (131049). Window closed → no reminder, on to Stage C.
+  add('t5_open', 'condition', '24h window still open?', { kind: 'window_open' }, { yes: 't5_reprompt', no: 'c_slot' });
+  add('t5_reprompt', 'send_buttons', 'Re-prompt: payment or callback', {
+    text: `Hi ${NAME},\n\nYou’ve seen what’s possible through our members’ transformations. Now it’s your turn. 💪\n\nWould you like to join the program, or talk to my team first?\n\n— Swapnil Gautam`,
+    buttons: [{ title: 'Ready to Join' }, { title: 'Talk to my team' }],
+  }, { next: 'reply_t5' });
   add('reply_t5', 'wait_for_reply', 'Wait 48h after re-prompt', { amount: 48, unit: 'hours' }, { replied: 't5_menu', timeout: 'c_slot' });
   add('t5_menu', 'switch', 'Payment or callback', {
     value: lc,
