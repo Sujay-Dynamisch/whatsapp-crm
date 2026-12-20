@@ -151,7 +151,7 @@ flowchart TD
   FB -->|Yes| D[Stage D]
   FB -->|No| C
 
-  TS --> TT[Send testimonials + 'results may vary'] -->|24h silence| T5[sg_testimonial_reprompt<br/>Ready to Join · Request Callback]
+  TS --> TT[Send testimonials + 'results may vary'] -->|~20h silence, 9 AM–9 PM, 24h window open| T5[Free reminder with buttons<br/>Ready to Join · Talk to my team]
   T5 -->|join| PL
   T5 -->|call / talk| CB
   T5 -->|48h silence| C
