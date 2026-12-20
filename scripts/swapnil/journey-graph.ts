@@ -30,8 +30,14 @@ export const JOURNEY_NAME = 'Webinar Funnel — Swapnil Gautam';
 export const TAGS = ['webinar_registered', 'payment_link_sent', 'callback_requested', 'paid', 'manually_closed', 'closed_lost', 'customer', 'payment_screenshot'] as const;
 export type TagIds = Record<(typeof TAGS)[number], string>;
 
-/** Marketing templates (Meta category) — what the 48h cap and the engagement stop count. */
+/** Utility follow-ups (20 Dec 2026): Stage B + C and Stage D. They replaced the Marketing nurtures Meta kept refusing (131049). */
+export const REGISTRATION_STATUS_TEMPLATE = 'sg_registration_status';
+export const PAYMENT_PENDING_TEMPLATE = 'sg_payment_pending';
+
+/** Follow-up templates the 48h cap and the engagement stop count: the Utility ones and, for leads mid-way, the old Marketing ones. */
 export const MARKETING_TEMPLATES = [
+  REGISTRATION_STATUS_TEMPLATE,
+  PAYMENT_PENDING_TEMPLATE,
   'sg_nurture_prewebinar',
   'sg_nurture_postwebinar',
   'sg_nurture_coldlead',
@@ -643,12 +649,12 @@ return { route: 'nurture' };`,
   // the first; a reply goes to the check-in menu ("Couldn't attend" →
   // next session, as requested). No reply → closed as lost.
   stage('a', 'pre-webinar dropout', CHECKIN_TEMPLATE, [NAME, S('date_text')], 'mark_checkin', undefined, 1, 4, 24, true);
-  stage('b', 'post check-in cold', 'sg_nurture_postwebinar', [NAME], 'mark_menu');
-  stage('c', 'conversion menu cold', 'sg_nurture_coldlead', [NAME], 'mark_menu');
+  stage('b', 'post check-in cold', REGISTRATION_STATUS_TEMPLATE, [NAME, S('date_text')], 'mark_menu');
+  stage('c', 'conversion menu cold', REGISTRATION_STATUS_TEMPLATE, [NAME, S('date_text')], 'mark_menu');
   // Testimonial Nurture (was Payment Nurture): no link in the nurture
   // itself — the template's buttons go through "Payment or callback", so
   // the link is sent only when the customer taps Join.
-  stage('d', 'payment abandoned → testimonials', 'sg_testimonial_reprompt', [NAME], 'd_reply');
+  stage('d', 'payment link, not paid', PAYMENT_PENDING_TEMPLATE, [NAME], 'd_reply');
   add('d_reply', 'switch', 'Stage D reply (testimonial buttons / payment)', {
     value: lc,
     cases: [
