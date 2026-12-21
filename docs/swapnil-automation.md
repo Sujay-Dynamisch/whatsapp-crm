@@ -175,7 +175,7 @@ flowchart TD
 | First tap | 3 of the 4 smallest, in an order seeded by the lead, each with a "⭐ Name" caption. |
 | More | One new video per tap, smallest first; Pawan part 1 always before part 2; never a repeat. The button alternates "Yes, show more" / "Show next video", so two taps in a row both count. |
 | End | "That's all our stories for now" with Ready to Join · Talk to my team. |
-| Typed "testimonials" outside a journey wait | The webhook sends the same first 3 videos, then the approved Instagram text (Settings → `testimonials_text`), before any AI reply. |
+| Typed "testimonials" outside a journey wait | The webhook sends the next unseen videos (3 the first time, then 1), then "Want to see more?" buttons (or "That's all our stories" when none are left). "Yes, show more" / "Show next video" do the same. No Instagram text; the AI never writes testimonials. |
 
 ---
 
