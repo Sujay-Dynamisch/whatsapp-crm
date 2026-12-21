@@ -37,14 +37,14 @@ export function MobileMenu({
         aria-expanded={open}
         aria-controls="lp-mobile-menu"
         aria-label={open ? 'Close menu' : 'Open menu'}
-        className="-mr-1.5 flex h-10 w-10 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+        className="-mr-1.5 flex h-10 w-10 items-center justify-center rounded-lg text-[#344239] transition-colors hover:bg-[#e9eee8] hover:text-[#17251d]"
       >
         {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
       </button>
       {open && (
         <div
           id="lp-mobile-menu"
-          className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-white/10 bg-[#0d1117] px-5 pt-2 pb-5 shadow-[0_24px_48px_rgba(0,0,0,0.6)] animate-[lp-pop_.18s_ease-out]"
+          className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-[#e4e9e2] bg-[#fbfcf9] px-5 pt-2 pb-5 shadow-[0_24px_48px_rgba(24,43,30,0.12)] animate-[lp-pop_.18s_ease-out]"
         >
           <ul className="flex flex-col">
             {links.map((n) => (
@@ -52,7 +52,7 @@ export function MobileMenu({
                 <a
                   href={n.href}
                   onClick={() => setOpen(false)}
-                  className="block border-b border-white/5 py-3 text-base text-slate-300 transition-colors hover:text-white"
+                  className="block border-b border-[#edf0eb] py-3 text-base text-[#46544a] transition-colors hover:text-[#17251d]"
                 >
                   {n.label}
                 </a>
@@ -62,7 +62,7 @@ export function MobileMenu({
           <div className="mt-4 grid grid-cols-2 gap-3">
             <Link
               href="/login"
-              className="rounded-xl border border-white/15 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-white/10"
+              className="rounded-xl border border-[#dfe6dd] px-4 py-2.5 text-center text-sm font-medium text-[#24352a] hover:bg-[#f0f4ee]"
             >
               Sign in
             </Link>
@@ -71,7 +71,7 @@ export function MobileMenu({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setOpen(false)}
-              className="rounded-xl bg-white px-4 py-2.5 text-center text-sm font-semibold text-black"
+              className="rounded-xl bg-[#1d3928] px-4 py-2.5 text-center text-sm font-semibold text-white"
             >
               Book a demo
             </a>

@@ -4210,6 +4210,8 @@
     "balanceHeading": "Unpaid Meta balance",
     "balanceOff": "Not tracked. Enter the balance Meta shows to start.",
     "balanceLine": "About {balance} of {limit}",
+    "balanceTax": "+ {tax} estimated tax (18% GST)",
+    "balanceUpdated": "Updated {when}",
     "balanceStale": "Meta did not return the latest charges, so this amount may be old.",
     "balanceInput": "Balance in Meta now",
     "limitInput": "Payment limit",
@@ -4217,6 +4219,6 @@
     "balanceSaved": "Balance saved",
     "stopBalance": "Stop tracking",
     "balanceStopped": "Balance tracking stopped",
-    "balanceNote": "Estimate: the balance you enter plus the charges Meta reports after that. You get an alert at 80% of the limit. Meta’s report can be late and leaves out tax, so correct the amount here whenever it differs."
+    "balanceNote": "Estimate: the balance you enter plus the charges Meta reports after that. You get an alert at 80% of the limit. Meta’s report can be a few hours late, so correct the amount here whenever it differs."
   }
 }

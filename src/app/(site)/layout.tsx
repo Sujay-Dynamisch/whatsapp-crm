@@ -15,16 +15,16 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0d1117',
-  colorScheme: 'dark',
+  themeColor: '#f7f8f4',
+  colorScheme: 'light',
   width: 'device-width',
   initialScale: 1,
 };
 
 export default function SiteLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en-IN" data-mode="dark" className={`${inter.variable} antialiased`}>
-      <body className="bg-[#0d1117] font-sans">{children}</body>
+    <html lang="en-IN" data-mode="light" className={`${inter.variable} antialiased`}>
+      <body className="bg-[#f7f8f4] font-sans">{children}</body>
     </html>
   );
 }

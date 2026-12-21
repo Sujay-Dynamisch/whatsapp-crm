@@ -42,7 +42,7 @@ import { isUnsubscribeText, tagContactAsUnsubscribed } from '@/lib/contacts/unsu
 import { detectOptOut } from '@/lib/contacts/opt-out-intent'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 import { checkAndMarkBot, isCertainAutoReply } from '@/lib/contacts/bot-detect'
-import { TESTIMONIAL_MORE_TEXT, isMoreVideosRequest, isTestimonialRequest, nextTestimonialVideos, testimonialCaption, testimonialDoneText } from '@/lib/contacts/testimonials'
+import { TESTIMONIAL_MORE_TEXT, isMoreVideosRequest, isTestimonialRequest, nextTestimonialVideos, testimonialCaption, testimonialDoneText, waitForDelivery } from '@/lib/contacts/testimonials'
 import { handlePaymentScreenshot } from '@/lib/payments/screenshot'
 import { engineSendInteractiveButtons, engineSendMedia } from '@/lib/flows/meta-send'
 
@@ -1148,6 +1148,8 @@ async function processMessage(
   if (!skipAuto && !contentConsumed && !journeyHandled && (isTestimonialRequest(inboundText) || isMoreVideosRequest(inboundText))) {
     testimonialsSent = await timed('testimonials', async () => {
       try {
+        // Blue ticks + "typing…" while the videos go out (as the AI reply does).
+        await showTypingIndicator(supabaseAdmin(), accountId, message.id)
         const { data: sentRows } = await supabaseAdmin()
           .from('messages')
           .select('content_text')
@@ -1158,11 +1160,15 @@ async function processMessage(
           .limit(50)
         const next = nextTestimonialVideos(contactRecord.id, (sentRows ?? []).map((r: { content_text: string | null }) => String(r.content_text ?? '')))
         const ctx = { accountId, userId: configOwnerUserId, conversationId: conversation.id, contactId: contactRecord.id }
+        const videoIds: string[] = []
         for (const v of next.now) {
-          await engineSendMedia({ ...ctx, kind: 'video', link: v.url, caption: testimonialCaption(v.name) }).catch((err) =>
+          const sent = await engineSendMedia({ ...ctx, kind: 'video', link: v.url, caption: testimonialCaption(v.name) }).catch((err) =>
             console.error('[webhook] testimonial video failed:', err instanceof Error ? err.message : err),
           )
+          if (sent?.whatsapp_message_id) videoIds.push(sent.whatsapp_message_id)
         }
+        // "Want to see more?" only after the videos reach the phone (max ~30s).
+        await waitForDelivery(supabaseAdmin(), videoIds)
         await engineSendInteractiveButtons(
           next.left > 0
             ? { ...ctx, bodyText: TESTIMONIAL_MORE_TEXT, buttons: [{ id: 'testi:more', title: next.more }, { id: 'testi:join', title: 'Ready to Join' }, { id: 'testi:team', title: 'Talk to my team' }] }

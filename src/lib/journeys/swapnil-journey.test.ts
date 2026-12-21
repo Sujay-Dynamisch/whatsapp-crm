@@ -186,6 +186,10 @@ const deps: JourneyDeps = {
     sent.push({ at: clock, kind: 'text', name: 'text', text: `${cfg.text} [${cfg.buttons.map((b) => b.title).join(' | ')}]` });
     return { whatsapp_message_id: `wamid-${sent.length}` };
   },
+  sendList: async (_ctx, cfg) => {
+    sent.push({ at: clock, kind: 'text', name: 'list', text: `${cfg.header ? `*${cfg.header}* ` : ''}${cfg.text} {${cfg.rows.map((r) => r.title).join(' | ')}}` });
+    return { whatsapp_message_id: `wamid-${sent.length}` };
+  },
   sendMedia: async (_ctx, cfg) => {
     sent.push({ at: clock, kind: 'media', name: 'media', text: `${cfg.caption ?? ''} ${cfg.url}` });
     return { whatsapp_message_id: `wamid-${sent.length}` };
@@ -294,6 +298,9 @@ async function tap(button: string, when?: string, contactId = 'c1') {
   conv.last_customer_message_at = clock.toISOString();
   await dispatchJourneyInbound(db(), { accountId: 'acct', contactId, text: button, buttonText: button }, deps);
 }
+
+/** Let the 1-minute "videos arrive" pause (tv_pause) pass. */
+const settle = () => runUntil(new Date(clock.getTime() + 2 * 60_000));
 
 const run = (contactId = 'c1') =>
   tables.journey_enrollments.filter((e) => e.contact_id === contactId).at(-1) as Row & { status: string; current_node_id: string };
@@ -697,6 +704,7 @@ describe('conversion menu', () => {
   it('"Want to see testimonials" → 3 of the 4 smallest videos, then "Want to see more?"', async () => {
     await register('2026-11-02 10:00');
     await tap('Want to see testimonials', '2026-11-03 08:00');
+    await settle(); // "Want to see more?" waits 1 min so the videos land first
     const smallest = TESTIMONIAL_VIDEOS.filter((v) => !/part 2/i.test(v.name)).slice(0, 4).map((v) => v.name);
     expect(videoNames()).toHaveLength(3);
     expect(videoNames().every((n) => smallest.includes(n))).toBe(true);
@@ -709,10 +717,12 @@ describe('conversion menu', () => {
   it('"Yes, show more" → one new video at a time, smallest first, part 1 before part 2, never a repeat; then "That\'s all"', async () => {
     await register('2026-11-02 10:00');
     await tap('Want to see testimonials', '2026-11-03 08:00');
+    await settle();
     for (let i = 0; i < TESTIMONIAL_VIDEOS.length - 3; i++) {
       const before = videos().length;
       const label = /\[(Yes, show more|Show next video) \|/.exec(sent.at(-1)!.text!)![1]; // the button on the latest message
       await tap(label);
+      await settle();
       expect(videos().length).toBe(before + 1);
     }
     const names = videoNames();
@@ -757,7 +767,7 @@ describe('conversion menu', () => {
     expect(videos()).toHaveLength(3);
     await runUntil('2026-11-25 00:00');
     expect(log(4).filter((l) => !l.includes('media'))).toEqual([
-      'Tue 03 08:00 text:Want to see more success stories? 😊',
+      'Tue 03 08:01 text:Want to see more success stories? 😊', // 1 min after the videos
       'Tue 03 20:30 text:Hi Asha,', // 20h later is 4 AM → the evening before
       ...['Fri 06', 'Mon 09', 'Thu 12'].map((d) => `${d} 11:00 sg_registration_status`),
     ]);
@@ -1703,6 +1713,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     await tap('Ready to Join', '2026-11-03 10:00');
     expect(sent.at(-1)!.text).toContain('Great decision');
     await tap('Want to see testimonials');
+    await settle();
     expect(sent.at(-1)!.text).toContain('Results may vary');
   });
 
@@ -1746,6 +1757,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
   ])('check-in: typed “%s” → its option', async (num, got) => {
     await register('2026-11-02 10:00');
     await reply(num, '2026-11-03 10:00');
+    await settle();
     expect(got()).toBe(1);
   });
 
@@ -1758,6 +1770,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     await register('2026-11-02 10:00');
     await reply(num, '2026-11-03 10:00');
     await tap(button);
+    await settle();
     expect(got()).toBe(1);
   });
 
@@ -1765,6 +1778,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     await register('2026-11-02 10:00');
     await tap('Want to see testimonials', '2026-11-03 10:00');
     await reply('2');
+    await settle();
     expect(count(TESTI)).toBe(1);
   });
 
@@ -1772,6 +1786,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     await register('2026-11-02 10:00');
     await reply('1', '2026-11-03 10:00');
     await tap('Want to see testimonials');
+    await settle();
     expect(count(PAY)).toBe(1);
     expect(count(TESTI)).toBe(1);
   });
@@ -1779,8 +1794,9 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
   it('check-in: typed “2” + button “Couldn’t attend” (different) → testimonials and the next session', async () => {
     await register('2026-11-02 10:00');
     await reply('2', '2026-11-03 10:00');
-    await tap('Couldn’t attend');
-    expect(count(TESTI)).toBe(1);
+    await tap('Couldn’t attend'); // tapped during the 1-min pause: the next-session reply replaces "Want to see more?"
+    await settle();
+    expect(texts().filter((t) => t.startsWith('⭐ '))).toHaveLength(3);
     expect(rebooked()).toBe(1);
   });
 
@@ -2077,5 +2093,74 @@ describe('not on WhatsApp', () => {
     await runUntil('2026-11-10 12:00');
     expect(sent.length).toBe(before);
     expect(run()).toMatchObject({ status: 'exited', last_error: 'Number not on WhatsApp' });
+  });
+});
+
+// ============================================================
+// 24h window open → a template step goes as a free message that looks
+// the same (header, body, buttons); window closed → the template.
+// ============================================================
+describe('templates as free messages while the 24h window is open', () => {
+  const QR = (...t: string[]) => t.map((text) => ({ type: 'QUICK_REPLY', text }));
+  const seed = () =>
+    tables.message_templates.push(
+      { id: 't-rb', user_id: 'owner', account_id: 'acct', name: 'sg_webinar_session_rebooked', language: 'en_US', header_type: 'text', header_content: 'Your New Webinar Session', body_text: 'Hi {{1}}, you are booked for {{2}} at {{3}}. Join: {{4}}' },
+      { id: 't-ci', user_id: 'owner', account_id: 'acct', name: 'sg_webinar_followup', language: 'en_US', header_type: 'text', header_content: 'Your Webinar Follow-up', body_text: 'Hi {{1}}, how was the webinar on {{2}}?', buttons: QR('Ready to Join', 'Want to see testimonials', "Couldn't attend", 'Request a callback') },
+    );
+
+  it('"I missed it" → the new session as free text (header in bold), logged with the template name', async () => {
+    seed();
+    await register('2026-11-02 10:00');
+    await tap('I missed it', '2026-11-03 09:00');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(0);
+    expect(sent.at(-1)!.kind).toBe('text');
+    expect(sent.at(-1)!.text).toMatch(/^\*Your New Webinar Session\*\n\nHi Asha, you are booked for /);
+    expect(tables.journey_messages.at(-1)).toMatchObject({ kind: 'text', template_name: 'sg_webinar_session_rebooked', status: 'sent' });
+  });
+
+  it('check-in with the window open → a list with the template’s 4 buttons; tapping one works as before', async () => {
+    seed();
+    await register('2026-11-02 10:00');
+    await reply('ok', '2026-11-03 06:30'); // window open at the 7 AM check-in
+    await runUntil('2026-11-03 07:30');
+    expect(templates('sg_webinar_followup')).toHaveLength(0);
+    const list = sent.filter((m) => m.name === 'list');
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain('*Your Webinar Follow-up* Hi Asha');
+    expect(list[0].text).toContain("{Ready to Join | Want to see testimonials | Couldn't attend | Request a callback}");
+    await tap('Ready to Join', '2026-11-03 08:00');
+    expect(sent.at(-1)!.text).toContain(LINKS.pay);
+  });
+
+  it('window closed → the template, as before', async () => {
+    seed();
+    await register('2026-11-02 10:00'); // never wrote → no window
+    await runUntil('2026-11-03 07:30');
+    expect(templates('sg_webinar_followup')).toHaveLength(1);
+    expect(sent.filter((m) => m.name === 'list')).toHaveLength(0);
+  });
+
+  it('template_only on a step → always the template', async () => {
+    seed();
+    for (const j of tables.journeys as unknown as JourneyRow[]) {
+      const n = j.graph.nodes.find((x) => x.id === 't4_reinvite')!;
+      (n.config as NodeConfigs['send_template']).template_only = true;
+    }
+    await register('2026-11-02 10:00');
+    await tap('I missed it', '2026-11-03 09:00');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+  });
+
+  it('a free send that fails → the template is sent instead', async () => {
+    seed();
+    const orig = deps.sendText;
+    deps.sendText = async () => { throw new Error('network'); };
+    try {
+      await register('2026-11-02 10:00');
+      await tap('I missed it', '2026-11-03 09:00');
+    } finally {
+      deps.sendText = orig;
+    }
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
   });
 });

@@ -91,6 +91,10 @@ export function WhatsAppMonitorCard() {
               ) : (
                 <p className="text-sm text-muted-foreground">{t('balanceOff')}</p>
               )}
+              {bill.enabled && bill.tax > 0 && <p className="text-xs text-muted-foreground">{t('balanceTax', { tax: formatMoney(bill.tax, bill.currency) })}</p>}
+              {bill.enabled && bill.checked_at && (
+                <p className="text-xs text-muted-foreground">{t('balanceUpdated', { when: formatDistanceToNow(new Date(bill.checked_at), { addSuffix: true }) })}</p>
+              )}
               {bill.level === 'declined' && <p className={cn('text-sm', TONE.bad)}>{t('billDeclined')}</p>}
               {bill.enabled && bill.error && <p className="text-xs text-amber-700 dark:text-amber-400">{t('balanceStale')}</p>}
             </div>

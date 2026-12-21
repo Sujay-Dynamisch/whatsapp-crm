@@ -272,3 +272,12 @@ describe('schedule', () => {
     expect(monitorView(null).token.state).toBe('unknown');
   });
 });
+
+describe('taxOf', () => {
+  it('adds 18% GST on an INR balance, like Meta shows it', async () => {
+    const { taxOf } = await import('./monitor');
+    expect(taxOf(1211.89, 'INR')).toBe(218.14); // Meta: ₹1,211.89 + ₹218.14 estimated tax
+    expect(taxOf(100, null)).toBe(18);
+    expect(taxOf(100, 'USD')).toBe(0);
+  });
+});

@@ -49,6 +49,7 @@ import {
 import { isUnsubscribeText } from '@/lib/contacts/unsubscribe';
 import { accountHasFeature } from '@/lib/features-server';
 import { resolveTemplateRow, templateContentText } from '@/lib/whatsapp/template-body';
+import { templateAsFreeMessage } from './free-form';
 import { fetchAll } from '@/lib/supabase/fetch-all';
 import { NOT_ON_WHATSAPP_REASON, NOT_ON_WHATSAPP_TAG } from '@/lib/contacts/not-on-whatsapp';
 import { BOT_REASON, BOT_TAG } from '@/lib/contacts/bot-detect';
@@ -100,6 +101,10 @@ export interface JourneyDeps {
   sendButtons?(
     ctx: SendContext,
     cfg: { text: string; header?: string; footer?: string; buttons: { id: string; title: string }[] }
+  ): Promise<SendResult | void>;
+  sendList?(
+    ctx: SendContext,
+    cfg: { text: string; header?: string; footer?: string; button: string; rows: { id: string; title: string }[] }
   ): Promise<SendResult | void>;
   /** HTTP step transport + destination check (tests stub these). */
   http?: HttpFetch;
@@ -366,12 +371,12 @@ async function templateSends(db: SupabaseClient, e: EnrollmentRow, cfg: NodeConf
     .select('template_name, status, created_at, resolved')
     .eq('account_id', e.account_id)
     .eq('contact_id', e.contact_id)
-    .in('kind', ['template', 'retry'])
+    .in('kind', ['template', 'retry', 'text', 'buttons']) // text / buttons = a template sent free in the 24h window
     .gte('created_at', sinceIso);
   if (cfg.templates?.length) q = q.in('template_name', cfg.templates);
   const { data } = await q.order('created_at', { ascending: false }).limit(20);
   const rows = ((data ?? []) as { template_name: string | null; status: string; created_at: string; resolved?: string | null }[])
-    .filter((r) => r.resolved !== 'retried');
+    .filter((r) => r.template_name && r.resolved !== 'retried');
   return rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
@@ -642,6 +647,53 @@ function retryUntil(expr: string | undefined, scope: ExprScope, now: Date): stri
 }
 
 /** Run a free-form send and log it (failed sends are logged, then rethrown). */
+/**
+ * A template step while the 24h window is open: send the template's own
+ * header / body / buttons as a free message (src/lib/journeys/free-form.ts).
+ * Returns null — and the caller sends the template — when the window is
+ * closed, the template can't look the same as a free message, or the free
+ * send fails. Recorded with the template's name so the follow-up rules
+ * (72h gap, "2 ignored") still count it.
+ */
+async function sendTemplateAsFree(
+  db: SupabaseClient,
+  deps: JourneyDeps,
+  rt: Runtime,
+  e: EnrollmentRow,
+  nodeId: string,
+  cfg: NodeConfigs['send_template'],
+  params: string[],
+  now: Date
+): Promise<SendResult | null> {
+  try {
+    if (!(await windowOpen(db, e, now))) return null;
+    const msg = templateAsFreeMessage((await resolveTemplateRow(db, e.account_id, cfg.template_name, cfg.language)).row, params);
+    if (!msg || (msg.kind === 'buttons' && !deps.sendButtons) || (msg.kind === 'list' && !deps.sendList)) return null;
+    const ctx = await rt.sendCtx();
+    const ids = (titles: string[]) => titles.map((title, i) => ({ id: `${nodeId}:${i}`, title }));
+    const sent =
+      (msg.kind === 'text'
+        ? await deps.sendText(ctx, msg.text)
+        : msg.kind === 'buttons'
+          ? await deps.sendButtons!(ctx, { text: msg.body, header: msg.header, footer: msg.footer, buttons: ids(msg.buttons) })
+          : await deps.sendList!(ctx, { text: msg.body, header: msg.header, footer: msg.footer, button: 'Choose an option', rows: ids(msg.buttons) })) || {};
+    const content = msg.kind === 'text' ? msg.text : `${msg.body}\n[${msg.buttons.join(' | ')}]`;
+    await rt.record(nodeId, {
+      kind: msg.kind === 'text' ? 'text' : 'buttons',
+      template_name: cfg.template_name,
+      language: cfg.language ?? null,
+      params,
+      content_text: sent.content_text ?? content,
+      wa_message_id: sent.whatsapp_message_id ?? null,
+      status: 'sent',
+    });
+    return sent;
+  } catch (err) {
+    console.warn('[journeys] free message failed, sending the template:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
 async function trackSend(
   rt: Runtime,
   nodeId: string,
@@ -812,6 +864,12 @@ async function runNode(rt: Runtime, node: JourneyNode, now: Date): Promise<StepR
       if (linkClaim && !linkClaim.claimed) {
         await logEvent(db, e, node.id, 'payment_link_skipped', 'Payment link already sent for this engagement');
         return { slot: 'next', output: { template: cfg.template_name, skipped: 'payment_link_already_sent' } };
+      }
+      // 24h window open → the same message as a free message (free, same look, same buttons).
+      const free = cfg.template_only ? null : await sendTemplateAsFree(db, deps, rt, e, node.id, cfg, params, now);
+      if (free) {
+        await markPaymentLinkSent(db, linkClaim, free.whatsapp_message_id);
+        return { slot: 'next', output: { template: cfg.template_name, params, message_id: free.whatsapp_message_id ?? null, free: true } };
       }
       try {
         const sent = (await deps.sendTemplate(await rt.sendCtx(), { ...cfg, params })) || {};
