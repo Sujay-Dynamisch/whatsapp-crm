@@ -16,6 +16,7 @@ import {
   nurtureOffsetMin,
   NURTURE_SPREAD_MIN,
   type TagIds,
+  TESTIMONIAL_VIDEOS,
 } from '../../../scripts/swapnil/journey-graph';
 import { triggerColumns } from './api';
 import { dispatchJourneyInbound, dispatchJourneyTrigger, restartJourneysOnReregistration } from './dispatch';
@@ -156,7 +157,7 @@ const istHour = (d: Date) => new Date(d.getTime() + IST).getUTCHours() + new Dat
 // ------------------------------------------------------------------
 interface Sent {
   at: Date;
-  kind: 'template' | 'text';
+  kind: 'template' | 'text' | 'media';
   name: string;
   params?: string[];
   text?: string;
@@ -183,6 +184,10 @@ const deps: JourneyDeps = {
   },
   sendButtons: async (_ctx, cfg) => {
     sent.push({ at: clock, kind: 'text', name: 'text', text: `${cfg.text} [${cfg.buttons.map((b) => b.title).join(' | ')}]` });
+    return { whatsapp_message_id: `wamid-${sent.length}` };
+  },
+  sendMedia: async (_ctx, cfg) => {
+    sent.push({ at: clock, kind: 'media', name: 'media', text: `${cfg.caption ?? ''} ${cfg.url}` });
     return { whatsapp_message_id: `wamid-${sent.length}` };
   },
   addTag: async (ctx, tagId) => addTag(ctx.contactId, tagId),
@@ -686,38 +691,73 @@ describe('no response → re-invite → Stage A/B/C at 11 AM every 2nd day → C
 // Conversion menu
 // ============================================================
 describe('conversion menu', () => {
-  it('"Want to see testimonials" with NO testimonials in Settings → a call offer, never a blank message', async () => {
-    const graph = (tables.journeys[0] as unknown as JourneyRow).graph;
-    const settings = graph.nodes.find((n) => n.id === 'settings')!;
-    const cfg = settings.config as NodeConfigs['set_variable'];
-    cfg.assignments = cfg.assignments.filter((a) => a.key !== 'testimonials_text');
+  const videos = () => sent.filter((m) => m.kind === 'media');
+  const videoNames = () => videos().map((m) => TESTIMONIAL_VIDEOS.find((v) => m.text!.includes(v.url))!.name);
+
+  it('"Want to see testimonials" → 3 of the 4 smallest videos, then "Want to see more?"', async () => {
     await register('2026-11-02 10:00');
     await tap('Want to see testimonials', '2026-11-03 08:00');
-    const last = sent.at(-1)!;
-    expect(last.text).toContain('share real success stories with you personally on a quick call');
-    expect(last.text).not.toContain('Results may vary');
-    expect(sent.some((m) => m.text?.trim() === '_Results may vary from person to person._')).toBe(false);
-    await tap('Request a callback', '2026-11-03 09:00');
-    expect(hasTag('callback_requested')).toBe(true);
+    const smallest = TESTIMONIAL_VIDEOS.filter((v) => !/part 2/i.test(v.name)).slice(0, 4).map((v) => v.name);
+    expect(videoNames()).toHaveLength(3);
+    expect(videoNames().every((n) => smallest.includes(n))).toBe(true);
+    expect(videos()[0].text).toMatch(/^⭐ /); // the member's name as caption
+    expect(sent.at(-1)!.text).toContain('Want to see more success stories?');
+    expect(sent.at(-1)!.text).toContain('[Yes, show more | Ready to Join | Talk to my team]');
+    expect(sent.at(-1)!.text).toContain('Results may vary');
   });
 
-  it('the "PASTE …" placeholder counts as no testimonials', async () => {
-    const graph = (tables.journeys[0] as unknown as JourneyRow).graph;
-    const cfg = graph.nodes.find((n) => n.id === 'settings')!.config as NodeConfigs['set_variable'];
-    cfg.assignments = cfg.assignments.map((a) => (a.key === 'testimonials_text' ? { ...a, value: 'PASTE 2–3 TESTIMONIALS HERE' } : a));
+  it('"Yes, show more" → one new video at a time, smallest first, part 1 before part 2, never a repeat; then "That\'s all"', async () => {
     await register('2026-11-02 10:00');
     await tap('Want to see testimonials', '2026-11-03 08:00');
-    expect(sent.at(-1)!.text).toContain('quick call');
+    for (let i = 0; i < TESTIMONIAL_VIDEOS.length - 3; i++) {
+      const before = videos().length;
+      const label = /\[(Yes, show more|Show next video) \|/.exec(sent.at(-1)!.text!)![1]; // the button on the latest message
+      await tap(label);
+      expect(videos().length).toBe(before + 1);
+    }
+    const names = videoNames();
+    expect(new Set(names).size).toBe(TESTIMONIAL_VIDEOS.length);
+    expect(names.indexOf('Pawan Yadhav (part 1)')).toBeLessThan(names.indexOf('Pawan Yadhav (part 2)'));
+    const mb = (n: string) => TESTIMONIAL_VIDEOS.find((v) => v.name === n)!.mb;
+    const later = names.slice(3).filter((n) => !/Pawan/.test(n));
+    expect(later).toEqual([...later].sort((x, y) => mb(x) - mb(y)));
+    expect(sent.at(-1)!.text).toContain("That's all our stories for now");
+    const count = videos().length;
+    await tap('Show next video'); // nothing left: no repeat
+    await tap('Yes, show more');
+    expect(videos().length).toBe(count);
+    await tap('Ready to Join');
+    expect(sent.at(-1)!.text).toContain(LINKS.pay);
   });
 
-  it('2 / testimonials → testimonials + disclaimer → one free reminder inside 24h → 48h → Stage C', async () => {
+  it('the same "more" button tapped twice within a minute → only one extra video', async () => {
+    await register('2026-11-02 10:00');
+    await tap('Want to see testimonials', '2026-11-03 08:00');
+    await tap('Yes, show more', '2026-11-03 08:01');
+    await tap('Yes, show more', '2026-11-03 08:01');
+    expect(videos()).toHaveLength(4);
+  });
+
+  it('different leads get the first 3 in a different order', async () => {
+    await register('2026-11-02 10:00', 'c1');
+    await tap('Want to see testimonials', '2026-11-03 08:00', 'c1');
+    const a = videoNames().join();
+    sent = [];
+    await register('2026-11-02 10:00', 'c2');
+    await tap('Want to see testimonials', '2026-11-03 08:00', 'c2');
+    const firsts = new Set([a, videoNames().join()]);
+    expect(firsts.size).toBe(2); // seeded per lead, so the order differs
+    expect(videoNames()).toHaveLength(3);
+  });
+
+  it('2 / testimonials → videos → one free reminder inside 24h → 48h → Stage C', async () => {
     await register('2026-11-02 10:00');
     await reply('I attended', '2026-11-03 08:00');
     await reply('2'); // See testimonials
-    expect(sent.at(-1)!.text).toBe('Testimonials: Priya lost 8 kg; Rahul got fit.\n\n_Results may vary from person to person._');
+    expect(videos()).toHaveLength(3);
     await runUntil('2026-11-25 00:00');
-    expect(log(4)).toEqual([
-      'Tue 03 08:00 text:Testimonials: Priya lost 8 kg; Rahul got fit.',
+    expect(log(4).filter((l) => !l.includes('media'))).toEqual([
+      'Tue 03 08:00 text:Want to see more success stories? 😊',
       'Tue 03 20:30 text:Hi Asha,', // 20h later is 4 AM → the evening before
       ...['Fri 06', 'Mon 09', 'Thu 12'].map((d) => `${d} 11:00 sg_registration_status`),
     ]);
