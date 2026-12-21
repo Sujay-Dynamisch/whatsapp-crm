@@ -186,6 +186,10 @@ const deps: JourneyDeps = {
     sent.push({ at: clock, kind: 'text', name: 'text', text: `${cfg.text} [${cfg.buttons.map((b) => b.title).join(' | ')}]` });
     return { whatsapp_message_id: `wamid-${sent.length}` };
   },
+  sendList: async (_ctx, cfg) => {
+    sent.push({ at: clock, kind: 'text', name: 'list', text: `${cfg.header ? `*${cfg.header}* ` : ''}${cfg.text} {${cfg.rows.map((r) => r.title).join(' | ')}}` });
+    return { whatsapp_message_id: `wamid-${sent.length}` };
+  },
   sendMedia: async (_ctx, cfg) => {
     sent.push({ at: clock, kind: 'media', name: 'media', text: `${cfg.caption ?? ''} ${cfg.url}` });
     return { whatsapp_message_id: `wamid-${sent.length}` };
@@ -2077,5 +2081,74 @@ describe('not on WhatsApp', () => {
     await runUntil('2026-11-10 12:00');
     expect(sent.length).toBe(before);
     expect(run()).toMatchObject({ status: 'exited', last_error: 'Number not on WhatsApp' });
+  });
+});
+
+// ============================================================
+// 24h window open → a template step goes as a free message that looks
+// the same (header, body, buttons); window closed → the template.
+// ============================================================
+describe('templates as free messages while the 24h window is open', () => {
+  const QR = (...t: string[]) => t.map((text) => ({ type: 'QUICK_REPLY', text }));
+  const seed = () =>
+    tables.message_templates.push(
+      { id: 't-rb', user_id: 'owner', account_id: 'acct', name: 'sg_webinar_session_rebooked', language: 'en_US', header_type: 'text', header_content: 'Your New Webinar Session', body_text: 'Hi {{1}}, you are booked for {{2}} at {{3}}. Join: {{4}}' },
+      { id: 't-ci', user_id: 'owner', account_id: 'acct', name: 'sg_webinar_followup', language: 'en_US', header_type: 'text', header_content: 'Your Webinar Follow-up', body_text: 'Hi {{1}}, how was the webinar on {{2}}?', buttons: QR('Ready to Join', 'Want to see testimonials', "Couldn't attend", 'Request a callback') },
+    );
+
+  it('"I missed it" → the new session as free text (header in bold), logged with the template name', async () => {
+    seed();
+    await register('2026-11-02 10:00');
+    await tap('I missed it', '2026-11-03 09:00');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(0);
+    expect(sent.at(-1)!.kind).toBe('text');
+    expect(sent.at(-1)!.text).toMatch(/^\*Your New Webinar Session\*\n\nHi Asha, you are booked for /);
+    expect(tables.journey_messages.at(-1)).toMatchObject({ kind: 'text', template_name: 'sg_webinar_session_rebooked', status: 'sent' });
+  });
+
+  it('check-in with the window open → a list with the template’s 4 buttons; tapping one works as before', async () => {
+    seed();
+    await register('2026-11-02 10:00');
+    await reply('ok', '2026-11-03 06:30'); // window open at the 7 AM check-in
+    await runUntil('2026-11-03 07:30');
+    expect(templates('sg_webinar_followup')).toHaveLength(0);
+    const list = sent.filter((m) => m.name === 'list');
+    expect(list).toHaveLength(1);
+    expect(list[0].text).toContain('*Your Webinar Follow-up* Hi Asha');
+    expect(list[0].text).toContain("{Ready to Join | Want to see testimonials | Couldn't attend | Request a callback}");
+    await tap('Ready to Join', '2026-11-03 08:00');
+    expect(sent.at(-1)!.text).toContain(LINKS.pay);
+  });
+
+  it('window closed → the template, as before', async () => {
+    seed();
+    await register('2026-11-02 10:00'); // never wrote → no window
+    await runUntil('2026-11-03 07:30');
+    expect(templates('sg_webinar_followup')).toHaveLength(1);
+    expect(sent.filter((m) => m.name === 'list')).toHaveLength(0);
+  });
+
+  it('template_only on a step → always the template', async () => {
+    seed();
+    for (const j of tables.journeys as unknown as JourneyRow[]) {
+      const n = j.graph.nodes.find((x) => x.id === 't4_reinvite')!;
+      (n.config as NodeConfigs['send_template']).template_only = true;
+    }
+    await register('2026-11-02 10:00');
+    await tap('I missed it', '2026-11-03 09:00');
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
+  });
+
+  it('a free send that fails → the template is sent instead', async () => {
+    seed();
+    const orig = deps.sendText;
+    deps.sendText = async () => { throw new Error('network'); };
+    try {
+      await register('2026-11-02 10:00');
+      await tap('I missed it', '2026-11-03 09:00');
+    } finally {
+      deps.sendText = orig;
+    }
+    expect(templates('sg_webinar_session_rebooked')).toHaveLength(1);
   });
 });
