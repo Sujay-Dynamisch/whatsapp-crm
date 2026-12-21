@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   resumeAwaitingReply: vi.fn(),
   dispatchInboundToFlows: vi.fn(),
   dispatchInboundToAiReply: vi.fn(),
+  showTypingIndicator: vi.fn(async () => {}),
   dispatchWebhookEvent: vi.fn(),
   applyMessageStatus: vi.fn(),
   state: {
@@ -269,7 +270,7 @@ vi.mock('@/lib/flows/engine', () => ({
 }))
 vi.mock('@/lib/ai/auto-reply', () => ({
   dispatchInboundToAiReply: h.dispatchInboundToAiReply,
-  showTypingIndicator: vi.fn(async () => {}),
+  showTypingIndicator: h.showTypingIndicator,
 }))
 vi.mock('@/lib/webhooks/deliver', () => ({
   dispatchWebhookEvent: h.dispatchWebhookEvent,
@@ -427,6 +428,8 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     expect(h.state.rpcCalls).toHaveLength(1)
     expect(h.dispatchInboundToFlows).toHaveBeenCalledTimes(1)
     expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1)
+    // Blue ticks + "typing…" go out right away, once.
+    expect(h.showTypingIndicator).toHaveBeenCalledTimes(1)
   })
 
   it('a replayed delivery is a no-op: no unread bump, no fan-out', async () => {
@@ -442,6 +445,7 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
     expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
     expect(h.dispatchWebhookEvent).not.toHaveBeenCalled()
+    expect(h.showTypingIndicator).not.toHaveBeenCalled()
   })
 })
 
