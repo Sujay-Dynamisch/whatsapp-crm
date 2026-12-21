@@ -11,7 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { accountHasFeature } from '@/lib/features-server';
 import { engineSendTemplate, engineSendText } from '@/lib/automations/meta-send';
-import { engineSendInteractiveButtons, engineSendMedia } from '@/lib/flows/meta-send';
+import { engineSendInteractiveButtons, engineSendInteractiveList, engineSendMedia } from '@/lib/flows/meta-send';
 import { addContactTagIfAbsent } from '@/lib/contacts/tag-write';
 
 import { findTrigger, type JourneyTriggerType, type TriggerConfig } from './graph';
@@ -68,6 +68,19 @@ export const liveJourneyDeps: JourneyDeps = {
       contactId: ctx.contactId,
       bodyText: cfg.text,
       buttons: cfg.buttons,
+      headerText: cfg.header,
+      footerText: cfg.footer,
+    });
+  },
+  async sendList(ctx, cfg) {
+    return engineSendInteractiveList({
+      accountId: ctx.accountId,
+      userId: ctx.userId,
+      conversationId: ctx.conversationId,
+      contactId: ctx.contactId,
+      bodyText: cfg.text,
+      buttonLabel: cfg.button,
+      sections: [{ rows: cfg.rows }],
       headerText: cfg.header,
       footerText: cfg.footer,
     });

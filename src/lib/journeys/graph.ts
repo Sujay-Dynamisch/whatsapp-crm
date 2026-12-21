@@ -225,7 +225,8 @@ export interface NodeConfigs {
   };
   code: { code: string };
   /** `retry_until`: optional expression → last moment an undelivered template may be retried / re-sent as text (default 24 h). */
-  send_template: { template_name: string; language?: string; params?: string[]; retry_until?: string };
+  /** template_only: always the template, even when the 24h window is open (default: free message when open). */
+  send_template: { template_name: string; language?: string; params?: string[]; retry_until?: string; template_only?: boolean };
   /** on_request: sent because the customer asked (e.g. "Join") — never
    *  blocked by the once-per-engagement payment-link rule (087). */
   send_text: { text: string; on_request?: boolean };
