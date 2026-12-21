@@ -317,15 +317,6 @@ export function LandingPage() {
         </Reveal>
       </section>
 
-      <section className="border-y border-[#eee6de] bg-[#fbf9f5] py-5" aria-label="Flowza capabilities">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-8 gap-y-3 px-5 text-[11px] font-medium text-[#796b5f] sm:gap-x-12 sm:text-xs">
-          <span className="inline-flex items-center gap-2"><Inbox className="h-4 w-4 text-[#b96840]" /> Shared inbox</span>
-          <span className="inline-flex items-center gap-2"><Route className="h-4 w-4 text-[#b96840]" /> Customer journeys</span>
-          <span className="inline-flex items-center gap-2"><PhoneCall className="h-4 w-4 text-[#b96840]" /> Callback desk</span>
-          <span className="inline-flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-[#b96840]" /> Team permissions</span>
-        </div>
-      </section>
-
       <section id="product" className="scroll-mt-24 px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
         <SectionIntro
           kicker="One workspace for the whole conversation"
