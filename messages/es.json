@@ -3381,6 +3381,7 @@
     }
   },
   "FailedMessages": {
+    "loading": "Cargando…",
     "title": "Mensajes fallidos",
     "subtitle": "Mensajes y plantillas que no llegaron — reenviar, programar, enviar un texto personalizado o descartar.",
     "refresh": "Actualizar",

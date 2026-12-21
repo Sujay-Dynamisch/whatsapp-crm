@@ -380,12 +380,14 @@ export default function FailedMessagesPage() {
                     key={f}
                     type="button"
                     onClick={() => g.set(f)}
+                    disabled={loading && g.value === f}
                     className={cn(
-                      'rounded-full px-3 py-1 text-xs font-medium',
+                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
                       g.value === f ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                     )}
                   >
                     {t(`${g.key}.${f}`)}
+                    {loading && g.value === f && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
                   </button>
                 ))}
               </div>
@@ -441,8 +443,8 @@ export default function FailedMessagesPage() {
           )}
 
           {/* List */}
-          {data === null ? (
-            <div className="flex h-40 items-center justify-center">
+          {data === null || (loading && items.length === 0) ? (
+            <div className="flex h-40 items-center justify-center" role="status" aria-label={t('loading')}>
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
             </div>
           ) : items.length === 0 ? (
@@ -451,121 +453,131 @@ export default function FailedMessagesPage() {
               <p className="mt-3 font-medium text-foreground">{status === 'open' ? t('emptyOpen') : t('empty')}</p>
             </div>
           ) : (
-            <ul className={cn('space-y-2 transition-opacity', loading && 'opacity-60')}>
-              {itemRowsVisible.map((i) => {
-                const name = i.contact_name || i.contact_phone || t('unknown');
-                const isBusy = busy.has(i.key);
-                return (
-                  <li key={i.key} className={cn('rounded-xl border bg-card p-3', i.resolved ? 'border-border opacity-80' : 'border-rose-500/30')}>
-                    <div className="flex items-start gap-3">
-                      {canSendMessages && !i.resolved && (
-                        <Checkbox className="mt-1" checked={selected.has(i.key)} onCheckedChange={() => toggle(i.key)} aria-label={name} />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="font-semibold text-foreground">{name}</span>
-                          {i.contact_phone && i.contact_name && <span className="text-xs text-muted-foreground tabular-nums">{i.contact_phone}</span>}
-                          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
-                            {i.journey_name ? t('fromJourney', { name: i.journey_name }) : t('fromInbox')}
-                          </span>
-                          <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-foreground">
-                            {i.kind === 'template' ? i.template_name : t('textMessage')}
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">{format(new Date(i.failed_at), 'MMM d, h:mm a')}</span>
-                        </div>
-                        <p className="mt-1.5 flex items-start gap-1.5 text-xs text-rose-600 dark:text-rose-400">
-                          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            {i.error_code ? <span className="font-mono">({i.error_code}) </span> : null}
-                            {i.reason}
-                          </span>
-                        </p>
-                        {i.content_text && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">“{i.content_text}”</p>}
-                        <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
-                          {i.opted_out ? (
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{t('optedOut')}</span>
-                          ) : i.window_open ? (
-                            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-600 dark:text-emerald-400">
-                              {t('windowOpen', { time: format(new Date(i.window_closes_at!), 'h:mm a') })}
+            <div className={cn('relative transition-opacity', loading && 'pointer-events-none opacity-60')} aria-busy={loading}>
+              {loading && (
+                <div className="absolute inset-x-0 top-2 z-10 flex justify-center">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-border bg-popover px-3 py-1 text-xs text-muted-foreground shadow-md">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden />
+                    {t('loading')}
+                  </span>
+                </div>
+              )}
+              <ul className="space-y-2">
+                {itemRowsVisible.map((i) => {
+                  const name = i.contact_name || i.contact_phone || t('unknown');
+                  const isBusy = busy.has(i.key);
+                  return (
+                    <li key={i.key} className={cn('rounded-xl border bg-card p-3', i.resolved ? 'border-border opacity-80' : 'border-rose-500/30')}>
+                      <div className="flex items-start gap-3">
+                        {canSendMessages && !i.resolved && (
+                          <Checkbox className="mt-1" checked={selected.has(i.key)} onCheckedChange={() => toggle(i.key)} aria-label={name} />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="font-semibold text-foreground">{name}</span>
+                            {i.contact_phone && i.contact_name && <span className="text-xs text-muted-foreground tabular-nums">{i.contact_phone}</span>}
+                            <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
+                              {i.journey_name ? t('fromJourney', { name: i.journey_name }) : t('fromInbox')}
                             </span>
-                          ) : (
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{t('windowClosed')}</span>
-                          )}
-                          {i.scheduled_at && (
-                            <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-sky-600 dark:text-sky-400">
-                              <Clock className="mr-1 inline h-3 w-3" />
-                              {t('scheduledFor', { when: format(new Date(i.scheduled_at), 'MMM d, h:mm a') })}
+                            <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-foreground">
+                              {i.kind === 'template' ? i.template_name : t('textMessage')}
                             </span>
-                          )}
-                          {i.resolved && (
-                            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-600 dark:text-emerald-400">
-                              {t(`resolved.${i.resolved}`)}
-                              {i.resolved_at ? ` · ${format(new Date(i.resolved_at), 'MMM d, h:mm a')}` : ''}
+                            <span className="text-[11px] text-muted-foreground">{format(new Date(i.failed_at), 'MMM d, h:mm a')}</span>
+                          </div>
+                          <p className="mt-1.5 flex items-start gap-1.5 text-xs text-rose-600 dark:text-rose-400">
+                            <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              {i.error_code ? <span className="font-mono">({i.error_code}) </span> : null}
+                              {i.reason}
                             </span>
-                          )}
+                          </p>
+                          {i.content_text && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">“{i.content_text}”</p>}
+                          <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                            {i.opted_out ? (
+                              <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{t('optedOut')}</span>
+                            ) : i.window_open ? (
+                              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-600 dark:text-emerald-400">
+                                {t('windowOpen', { time: format(new Date(i.window_closes_at!), 'h:mm a') })}
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{t('windowClosed')}</span>
+                            )}
+                            {i.scheduled_at && (
+                              <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-sky-600 dark:text-sky-400">
+                                <Clock className="mr-1 inline h-3 w-3" />
+                                {t('scheduledFor', { when: format(new Date(i.scheduled_at), 'MMM d, h:mm a') })}
+                              </span>
+                            )}
+                            {i.resolved && (
+                              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-600 dark:text-emerald-400">
+                                {t(`resolved.${i.resolved}`)}
+                                {i.resolved_at ? ` · ${format(new Date(i.resolved_at), 'MMM d, h:mm a')}` : ''}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {!i.resolved && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {i.conversation_id && (
-                          <Link href={`/inbox?c=${i.conversation_id}`} className={buttonVariants({ size: 'sm', variant: 'ghost' })}>
-                            <MessageSquare className="h-3.5 w-3.5" />
-                            {t('openChat')}
-                          </Link>
-                        )}
-                        {canSendMessages && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={isBusy || Boolean(i.resend_blocked)}
-                              title={i.resend_blocked ? t(`err.${i.resend_blocked}`) : undefined}
-                              onClick={() => void act([i.key], 'resend', {}, t('resent'))}
-                            >
-                              {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                              {t('resend')}
-                            </Button>
-                            {i.scheduled_at ? (
-                              <Button size="sm" variant="outline" disabled={isBusy} onClick={() => void act([i.key], 'cancel_schedule', {}, t('unscheduled'))}>
-                                <CalendarClock className="h-3.5 w-3.5" />
-                                {t('cancelSchedule')}
-                              </Button>
-                            ) : (
+                      {!i.resolved && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {i.conversation_id && (
+                            <Link href={`/inbox?c=${i.conversation_id}`} className={buttonVariants({ size: 'sm', variant: 'ghost' })}>
+                              <MessageSquare className="h-3.5 w-3.5" />
+                              {t('openChat')}
+                            </Link>
+                          )}
+                          {canSendMessages && (
+                            <>
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={isBusy || i.opted_out || i.resend_blocked === 'needs_variables'}
-                                onClick={() => setScheduleFor([i.key])}
+                                disabled={isBusy || Boolean(i.resend_blocked)}
+                                title={i.resend_blocked ? t(`err.${i.resend_blocked}`) : undefined}
+                                onClick={() => void act([i.key], 'resend', {}, t('resent'))}
                               >
-                                <CalendarClock className="h-3.5 w-3.5" />
-                                {t('schedule')}
+                                {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                                {t('resend')}
                               </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={isBusy || !i.window_open || i.opted_out}
-                              title={!i.window_open ? t('err.window_closed') : undefined}
-                              onClick={() => openText(i)}
-                            >
-                              <Send className="h-3.5 w-3.5" />
-                              {t('sendText')}
-                            </Button>
-                            <Button size="sm" variant="ghost" disabled={isBusy} onClick={() => void dismiss([i.key])}>
-                              <X className="h-3.5 w-3.5" />
-                              {t('dismiss')}
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-              {itemRowsMore && <li ref={itemRowsSentinel} className="h-8 list-none" aria-hidden />}
-            </ul>
+                              {i.scheduled_at ? (
+                                <Button size="sm" variant="outline" disabled={isBusy} onClick={() => void act([i.key], 'cancel_schedule', {}, t('unscheduled'))}>
+                                  <CalendarClock className="h-3.5 w-3.5" />
+                                  {t('cancelSchedule')}
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy || i.opted_out || i.resend_blocked === 'needs_variables'}
+                                  onClick={() => setScheduleFor([i.key])}
+                                >
+                                  <CalendarClock className="h-3.5 w-3.5" />
+                                  {t('schedule')}
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={isBusy || !i.window_open || i.opted_out}
+                                title={!i.window_open ? t('err.window_closed') : undefined}
+                                onClick={() => openText(i)}
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                                {t('sendText')}
+                              </Button>
+                              <Button size="sm" variant="ghost" disabled={isBusy} onClick={() => void dismiss([i.key])}>
+                                <X className="h-3.5 w-3.5" />
+                                {t('dismiss')}
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+                {itemRowsMore && <li ref={itemRowsSentinel} className="h-8 list-none" aria-hidden />}
+              </ul>
+            </div>
           )}
         </>
       ) : (
