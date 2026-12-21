@@ -299,6 +299,9 @@ async function tap(button: string, when?: string, contactId = 'c1') {
   await dispatchJourneyInbound(db(), { accountId: 'acct', contactId, text: button, buttonText: button }, deps);
 }
 
+/** Let the 1-minute "videos arrive" pause (tv_pause) pass. */
+const settle = () => runUntil(new Date(clock.getTime() + 2 * 60_000));
+
 const run = (contactId = 'c1') =>
   tables.journey_enrollments.filter((e) => e.contact_id === contactId).at(-1) as Row & { status: string; current_node_id: string };
 /** "Mon 02 14:00 sg_webinar_session_reminder" lines. */
@@ -701,6 +704,7 @@ describe('conversion menu', () => {
   it('"Want to see testimonials" → 3 of the 4 smallest videos, then "Want to see more?"', async () => {
     await register('2026-11-02 10:00');
     await tap('Want to see testimonials', '2026-11-03 08:00');
+    await settle(); // "Want to see more?" waits 1 min so the videos land first
     const smallest = TESTIMONIAL_VIDEOS.filter((v) => !/part 2/i.test(v.name)).slice(0, 4).map((v) => v.name);
     expect(videoNames()).toHaveLength(3);
     expect(videoNames().every((n) => smallest.includes(n))).toBe(true);
@@ -713,10 +717,12 @@ describe('conversion menu', () => {
   it('"Yes, show more" → one new video at a time, smallest first, part 1 before part 2, never a repeat; then "That\'s all"', async () => {
     await register('2026-11-02 10:00');
     await tap('Want to see testimonials', '2026-11-03 08:00');
+    await settle();
     for (let i = 0; i < TESTIMONIAL_VIDEOS.length - 3; i++) {
       const before = videos().length;
       const label = /\[(Yes, show more|Show next video) \|/.exec(sent.at(-1)!.text!)![1]; // the button on the latest message
       await tap(label);
+      await settle();
       expect(videos().length).toBe(before + 1);
     }
     const names = videoNames();
@@ -761,7 +767,7 @@ describe('conversion menu', () => {
     expect(videos()).toHaveLength(3);
     await runUntil('2026-11-25 00:00');
     expect(log(4).filter((l) => !l.includes('media'))).toEqual([
-      'Tue 03 08:00 text:Want to see more success stories? 😊',
+      'Tue 03 08:01 text:Want to see more success stories? 😊', // 1 min after the videos
       'Tue 03 20:30 text:Hi Asha,', // 20h later is 4 AM → the evening before
       ...['Fri 06', 'Mon 09', 'Thu 12'].map((d) => `${d} 11:00 sg_registration_status`),
     ]);
@@ -1707,6 +1713,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     await tap('Ready to Join', '2026-11-03 10:00');
     expect(sent.at(-1)!.text).toContain('Great decision');
     await tap('Want to see testimonials');
+    await settle();
     expect(sent.at(-1)!.text).toContain('Results may vary');
   });
 
@@ -1750,6 +1757,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
   ])('check-in: typed “%s” → its option', async (num, got) => {
     await register('2026-11-02 10:00');
     await reply(num, '2026-11-03 10:00');
+    await settle();
     expect(got()).toBe(1);
   });
 
@@ -1762,6 +1770,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     await register('2026-11-02 10:00');
     await reply(num, '2026-11-03 10:00');
     await tap(button);
+    await settle();
     expect(got()).toBe(1);
   });
 
@@ -1769,6 +1778,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     await register('2026-11-02 10:00');
     await tap('Want to see testimonials', '2026-11-03 10:00');
     await reply('2');
+    await settle();
     expect(count(TESTI)).toBe(1);
   });
 
@@ -1776,6 +1786,7 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
     await register('2026-11-02 10:00');
     await reply('1', '2026-11-03 10:00');
     await tap('Want to see testimonials');
+    await settle();
     expect(count(PAY)).toBe(1);
     expect(count(TESTI)).toBe(1);
   });
@@ -1783,8 +1794,9 @@ describe('two check-in buttons tapped back to back — both get a reply', () => 
   it('check-in: typed “2” + button “Couldn’t attend” (different) → testimonials and the next session', async () => {
     await register('2026-11-02 10:00');
     await reply('2', '2026-11-03 10:00');
-    await tap('Couldn’t attend');
-    expect(count(TESTI)).toBe(1);
+    await tap('Couldn’t attend'); // tapped during the 1-min pause: the next-session reply replaces "Want to see more?"
+    await settle();
+    expect(texts().filter((t) => t.startsWith('⭐ '))).toHaveLength(3);
     expect(rebooked()).toBe(1);
   });
 
