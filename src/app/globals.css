@@ -492,6 +492,17 @@ html.lp-cursor-enabled .lp, html.lp-cursor-enabled .lp a, html.lp-cursor-enabled
 .lp-industries:hover, .lp-industries:focus-within { animation-play-state: paused; }
 .lp-detail-card { transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease; }
 .lp-detail-card:hover { transform: translateY(-3px); border-color: #cbd9ca; box-shadow: 0 16px 42px rgba(35, 50, 39, .07); }
+.lp-auth input:-webkit-autofill,
+.lp-auth input:-webkit-autofill:hover,
+.lp-auth input:-webkit-autofill:focus,
+.lp-auth input:-webkit-autofill:active {
+  -webkit-text-fill-color: #1d2b21 !important;
+  caret-color: #1d2b21;
+  border-color: #dfe6dd !important;
+  -webkit-box-shadow: inset 0 0 0 1000px #f9faf7 !important;
+  box-shadow: inset 0 0 0 1000px #f9faf7 !important;
+  transition: background-color 9999s ease-out 0s;
+}
 @keyframes lp-float-soft { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
 @keyframes lp-ribbon-drift { from { transform: rotate(-7deg) translateX(-1%); } to { transform: rotate(-4deg) translateX(1%); } }
 @keyframes lp-flow { 0% { transform: translateX(-10%); opacity: 0; } 25%, 75% { opacity: 1; } 100% { transform: translateX(360%); opacity: 0; } }

@@ -84,7 +84,7 @@ function LoginPageInner() {
   };
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#f5f7f2] px-4 py-8 text-[#1b2a20] selection:bg-emerald-200 selection:text-emerald-950 sm:px-6 sm:py-12">
+    <div className="lp-auth relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#f5f7f2] px-4 py-8 text-[#1b2a20] selection:bg-emerald-200 selection:text-emerald-950 sm:px-6 sm:py-12">
       <div className="pointer-events-none absolute -top-48 left-1/3 h-[34rem] w-[34rem] rounded-full bg-[#dcefdc]/70 blur-[100px]" />
       <div className="pointer-events-none absolute -right-40 bottom-[-12rem] h-[32rem] w-[32rem] rounded-full bg-[#e7e4f4]/70 blur-[110px]" />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#49634d0a_1px,transparent_1px)] [background-size:24px_24px]" />
