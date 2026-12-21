@@ -89,3 +89,20 @@ describe('generateReply records status and keeps context on fallback', () => {
     expect(calls[1]).toMatchObject({ accountId: 'acct-1', provider: 'openai', error: null })
   })
 })
+
+describe('backgroundAiConfig', () => {
+  it('background jobs use the paid backup, with the free model as their backup', async () => {
+    const { backgroundAiConfig } = await import('./config')
+    const base: AiConfig = {
+      provider: 'groq', model: 'free', apiKey: 'gk', baseUrl: null, systemPrompt: null, isActive: true,
+      autoReplyEnabled: true, autoReplyMaxPerConversation: 3, handoffAgentId: null, embeddingsApiKey: null, accountId: 'a',
+      fallback: { provider: 'openai', model: 'paid', baseUrl: null, apiKey: 'sk' },
+    }
+    expect(backgroundAiConfig(base)).toMatchObject({
+      provider: 'openai', model: 'paid', apiKey: 'sk', accountId: 'a',
+      fallback: { provider: 'groq', model: 'free', apiKey: 'gk' },
+    })
+    const noBackup = { ...base, fallback: null }
+    expect(backgroundAiConfig(noBackup)).toBe(noBackup)
+  })
+})

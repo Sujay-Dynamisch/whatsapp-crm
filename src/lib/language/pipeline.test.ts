@@ -19,7 +19,7 @@ vi.mock('@/lib/features-server', async () => {
       isFeatureEnabled(s.disabled, f as never),
   };
 });
-vi.mock('@/lib/ai/config', () => ({ loadAiConfig: async () => s.ai }));
+vi.mock('@/lib/ai/config', () => ({ loadAiConfig: async () => s.ai, backgroundAiConfig: (c: unknown) => c }));
 vi.mock('@/lib/ai/generate', () => ({
   generateReply: vi.fn(async ({ systemPrompt }: { systemPrompt: string }) => {
     s.prompts.push(systemPrompt);

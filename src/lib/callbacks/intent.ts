@@ -18,7 +18,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { accountHasFeature } from '@/lib/features-server';
-import { loadAiConfig } from '@/lib/ai/config';
+import { backgroundAiConfig, loadAiConfig } from '@/lib/ai/config';
 import { generateReply } from '@/lib/ai/generate';
 import type { AiConfig } from '@/lib/ai/types';
 import { CALLBACK_TAG } from '@/lib/callbacks/followups';
@@ -127,7 +127,7 @@ export async function classifyCallbackIntent(config: AiConfig, text: string, cha
     ? `Recent conversation (oldest first):\n${chat.map((l) => `${l.from === 'customer' ? 'Customer' : 'Business'}: ${l.text.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}\n\n`
     : '';
   const res = await generateReply({
-    config,
+    config: backgroundAiConfig(config),
     systemPrompt: CLASSIFIER_PROMPT,
     messages: [{ role: 'user', content: `Current date and time: ${istNow()}\n\n${convo}LATEST customer message to classify:\n${text.slice(0, 2000)}` }],
   });
