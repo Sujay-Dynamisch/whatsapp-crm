@@ -140,3 +140,23 @@ export async function loadEmbeddingsKey(
     return { key: null, corrupt: true }
   }
 }
+
+/**
+ * Config for background AI jobs (callback / opt-out intent, translation,
+ * voice-note summaries): run them on the BACKUP (paid) model when one is
+ * set, with the main model as their backup. The main model is often a
+ * free key with a small daily request limit (Groq: 100/day) — it is kept
+ * for the replies leads actually read.
+ */
+export function backgroundAiConfig(config: AiConfig): AiConfig {
+  const fb = config.fallback
+  if (!fb) return config
+  return {
+    ...config,
+    provider: fb.provider,
+    model: fb.model,
+    baseUrl: fb.baseUrl,
+    apiKey: fb.apiKey,
+    fallback: { provider: config.provider, model: config.model, baseUrl: config.baseUrl, apiKey: config.apiKey },
+  }
+}

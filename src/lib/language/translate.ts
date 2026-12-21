@@ -4,6 +4,7 @@
 // translation, as JSON. Works with every provider in the registry.
 // ============================================================
 
+import { backgroundAiConfig } from '@/lib/ai/config';
 import { generateReply } from '@/lib/ai/generate';
 import type { AiConfig } from '@/lib/ai/types';
 
@@ -47,7 +48,7 @@ export async function translateText(args: {
 }): Promise<TranslationResult> {
   const { config, text, target } = args;
   const reply = await generateReply({
-    config,
+    config: backgroundAiConfig(config),
     systemPrompt: systemPrompt(target),
     messages: [{ role: 'user', content: text }],
   });
@@ -69,7 +70,7 @@ export async function summarizeTranscript(args: {
   target: string;
 }): Promise<string> {
   const reply = await generateReply({
-    config: args.config,
+    config: backgroundAiConfig(args.config),
     systemPrompt: [
       'You summarise customer voice notes for a support/sales team.',
       `Write one or two short sentences in ${languageName(args.target)} with what the customer wants and any details (names, dates, amounts).`,

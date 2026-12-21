@@ -17,7 +17,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { loadAiConfig } from '@/lib/ai/config';
+import { backgroundAiConfig, loadAiConfig } from '@/lib/ai/config';
 import { generateReply } from '@/lib/ai/generate';
 import type { AiConfig } from '@/lib/ai/types';
 import { recentChat, type ChatLine } from '@/lib/callbacks/intent';
@@ -93,7 +93,7 @@ export async function classifyOptOut(config: AiConfig, text: string, chat: ChatL
     ? `Recent conversation (oldest first):\n${chat.map((l) => `${l.from === 'customer' ? 'Lead' : 'Us'}: ${l.text.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}\n\n`
     : '';
   const res = await generateReply({
-    config,
+    config: backgroundAiConfig(config),
     systemPrompt: OPT_OUT_PROMPT,
     messages: [{ role: 'user', content: `${convo}LATEST message to classify:\n${text.slice(0, 1500)}` }],
   });
