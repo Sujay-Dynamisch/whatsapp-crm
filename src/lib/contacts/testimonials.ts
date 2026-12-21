@@ -7,6 +7,8 @@
 // then one at a time. No Instagram text, no LLM call.
 // ============================================================
 
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 export const RESULTS_DISCLAIMER = '_Results may vary from person to person._';
 
 /** Asking for testimonials / success stories / reviews / proof (typos included). */
@@ -92,3 +94,29 @@ export function isMoreVideosRequest(text: string | null | undefined): boolean {
 export const TESTIMONIAL_MORE_TEXT = `Want to see more success stories? 😊\n\n${RESULTS_DISCLAIMER}`;
 export const testimonialDoneText = (name: string) =>
   `That's all our stories for now, ${name} 😊\n\nReady to start your own journey?\n\n${RESULTS_DISCLAIMER}`;
+
+/**
+ * Wait until WhatsApp reports these messages delivered (or failed), at most
+ * `timeoutMs`. Videos reach the phone later than text — WhatsApp fetches
+ * each file first — so "Want to see more?" waits for them. Never throws.
+ */
+export async function waitForDelivery(
+  db: SupabaseClient,
+  waMessageIds: string[],
+  opts: { timeoutMs?: number; everyMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<boolean> {
+  const ids = waMessageIds.filter(Boolean);
+  if (!ids.length) return true;
+  const { timeoutMs = 30_000, everyMs = 2_000 } = opts;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let waited = 0; ; waited += everyMs) {
+    try {
+      const { data } = await db.from('messages').select('status').in('message_id', ids).in('status', ['delivered', 'read', 'failed']);
+      if ((data ?? []).length >= ids.length) return true;
+    } catch {
+      // keep waiting; give up at the timeout
+    }
+    if (waited >= timeoutMs) return false;
+    await sleep(everyMs);
+  }
+}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { isMoreVideosRequest, isTestimonialRequest, nextTestimonialVideos, testimonialOrder } from './testimonials';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { isMoreVideosRequest, isTestimonialRequest, nextTestimonialVideos, testimonialOrder, waitForDelivery } from './testimonials';
 
 describe('isTestimonialRequest', () => {
   it('recognises requests seen in real chats (typos included)', () => {
@@ -88,5 +90,45 @@ describe('testimonial videos', () => {
     const n = nextTestimonialVideos('c2', first3);
     expect(n.now).toHaveLength(1);
     expect(first3).not.toContain(`⭐ ${n.now[0].name}`);
+  });
+});
+
+describe('waitForDelivery', () => {
+  /** A db whose `messages` query returns the next item of `rounds` per poll. */
+  const fakeDb = (rounds: Array<{ status: string }[] | Error>) => {
+    let i = 0;
+    const query = {
+      select: () => query,
+      in: () => query,
+      then: (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => {
+        const r = rounds[Math.min(i++, rounds.length - 1)];
+        return (r instanceof Error ? Promise.reject(r) : Promise.resolve({ data: r })).then(ok, bad);
+      },
+    };
+    return { db: { from: () => query } as unknown as SupabaseClient, polls: () => i };
+  };
+  const sleep = async () => {};
+
+  it('returns at once when there is nothing to wait for', async () => {
+    const { db, polls } = fakeDb([[]]);
+    expect(await waitForDelivery(db, [], { sleep })).toBe(true);
+    expect(polls()).toBe(0);
+  });
+
+  it('waits until every video is delivered', async () => {
+    const { db, polls } = fakeDb([[], [{ status: 'delivered' }], [{ status: 'delivered' }, { status: 'read' }]]);
+    expect(await waitForDelivery(db, ['w1', 'w2'], { sleep })).toBe(true);
+    expect(polls()).toBe(3);
+  });
+
+  it('gives up after the timeout instead of blocking the reply', async () => {
+    const { db, polls } = fakeDb([[]]);
+    expect(await waitForDelivery(db, ['w1'], { sleep, timeoutMs: 6_000, everyMs: 2_000 })).toBe(false);
+    expect(polls()).toBe(4); // 0s, 2s, 4s, 6s
+  });
+
+  it('never throws when the database errors', async () => {
+    const { db } = fakeDb([new Error('down'), [{ status: 'failed' }]]);
+    expect(await waitForDelivery(db, ['w1'], { sleep })).toBe(true);
   });
 });

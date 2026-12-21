@@ -569,9 +569,12 @@ export function buildJourney(tag: TagIds, ownerUserId: string, opts: { nurtureSp
   add('tv_any', 'condition', 'Any video left?', { kind: 'expression', left: '{{ nodes.testimonials.n }}', op: 'not_equals', right: '0' }, { yes: 'tv_1', no: 'tv_done' });
   for (const k of [1, 2, 3]) {
     add(`tv_${k}`, 'send_media', `Testimonial video ${k}`, { media_type: 'video', url: `{{ nodes.testimonials.v${k} }}`, caption: `{{ nodes.testimonials.c${k} }}` },
-      { next: k < 3 ? `tv_has${k + 1}` : 'tv_more_q' });
-    if (k < 3) add(`tv_has${k + 1}`, 'condition', `Video ${k + 1} planned?`, { kind: 'expression', left: `{{ nodes.testimonials.v${k + 1} }}`, op: 'not_empty', right: '' }, { yes: `tv_${k + 1}`, no: 'tv_more_q' });
+      { next: k < 3 ? `tv_has${k + 1}` : 'tv_pause' });
+    if (k < 3) add(`tv_has${k + 1}`, 'condition', `Video ${k + 1} planned?`, { kind: 'expression', left: `{{ nodes.testimonials.v${k + 1} }}`, op: 'not_empty', right: '' }, { yes: `tv_${k + 1}`, no: 'tv_pause' });
   }
+  // Videos reach the phone later than text (WhatsApp fetches each file first):
+  // give them a minute so "Want to see more?" never arrives before them.
+  add('tv_pause', 'wait', 'Let the videos arrive (1 min)', { amount: 1, unit: 'minutes' }, { next: 'tv_more_q' });
   add('tv_more_q', 'condition', 'More videos left?', { kind: 'expression', left: '{{ nodes.testimonials.left }}', op: 'not_equals', right: '0' }, { yes: 'tv_more', no: 'tv_done' });
   add('tv_more', 'send_buttons', 'Want to see more?', {
     text: 'Want to see more success stories? 😊\n\n_Results may vary from person to person._',
