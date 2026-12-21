@@ -42,9 +42,9 @@ import { isUnsubscribeText, tagContactAsUnsubscribed } from '@/lib/contacts/unsu
 import { detectOptOut } from '@/lib/contacts/opt-out-intent'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 import { checkAndMarkBot, isCertainAutoReply } from '@/lib/contacts/bot-detect'
-import { approvedTestimonials, isTestimonialRequest, testimonialsMessage } from '@/lib/contacts/testimonials'
+import { approvedTestimonials, firstTestimonialVideos, isTestimonialRequest, testimonialsMessage } from '@/lib/contacts/testimonials'
 import { handlePaymentScreenshot } from '@/lib/payments/screenshot'
-import { engineSendText } from '@/lib/flows/meta-send'
+import { engineSendMedia, engineSendText } from '@/lib/flows/meta-send'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -1135,14 +1135,21 @@ async function processMessage(
   // owns its eligibility gates + try/catch and never throws.
   // Images (e.g. a payment screenshot) and videos count too, caption or not.
   // "Send testimonials" (typed, or a button tap the journey didn't handle —
-  // e.g. their run has ended): the approved text goes out directly, word
-  // for word, instead of leaving it to the AI (src/lib/contacts/testimonials.ts).
+  // e.g. their run has ended): 3 short testimonial videos (the same ones the
+  // journey would pick) and then the approved text word for word, instead of
+  // leaving it to the AI (src/lib/contacts/testimonials.ts).
   let testimonialsSent = false
   if (!skipAuto && !contentConsumed && !journeyHandled && isTestimonialRequest(inboundText)) {
     testimonialsSent = await timed('testimonials', async () => {
       try {
         const approved = await approvedTestimonials(supabaseAdmin(), accountId)
         if (!approved) return false
+        const ctx = { accountId, userId: configOwnerUserId, conversationId: conversation.id, contactId: contactRecord.id }
+        for (const v of firstTestimonialVideos(contactRecord.id)) {
+          await engineSendMedia({ ...ctx, kind: 'video', link: v.url, caption: `⭐ ${v.name}` }).catch((err) =>
+            console.error('[webhook] testimonial video failed:', err instanceof Error ? err.message : err),
+          )
+        }
         await engineSendText({
           accountId,
           userId: configOwnerUserId,

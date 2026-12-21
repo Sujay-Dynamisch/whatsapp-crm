@@ -53,7 +53,9 @@ There is no 2 PM reminder (removed on purpose) and no automatic re-invite.
 | 4.3 | "I have a question" / 3 | FAQ list 1–6 | |
 | 4.4 | "Please call me" / 4 | "My team will call you shortly"; a **Priority** callback card for their caller | |
 | 4.5 | "Ready to Join" | Payment link in chat; tag `payment_link_sent` | |
-| 4.6 | "See testimonials" | Approved testimonials, word for word, plus "Results may vary" | |
+| 4.6 | "See testimonials" | 3 short testimonial videos with the member's name, then "Want to see more?" with Yes, show more · Ready to Join · Talk to my team | |
+| 4.6a | "Yes, show more" / "Show next video" | One new video each tap, smallest first, Pawan part 1 before part 2, never a repeat; "That's all our stories" at the end | |
+| 4.6b | Type "testimonials" after the journey ended | The same first 3 videos, then the Instagram testimonial text | |
 | 4.7 | "Not proceeding" | Closing message; tag `manually_closed`; journey stops | |
 | 4.8 | Anything else | Asked to choose 1–4 | |
 | 4.9 | Taps a button up to 3 days late | Still handled | |

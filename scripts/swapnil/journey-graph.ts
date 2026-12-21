@@ -25,6 +25,7 @@
 //       never replied                                     → A
 //     Payment link sent, no payment within 24h            → D
 import type { JourneyGraph, JourneyNode, JourneyNodeType, NodeConfigs } from '../../src/lib/journeys/graph';
+import { TESTIMONIAL_FIRST, TESTIMONIAL_POOL, TESTIMONIAL_VIDEOS } from '../../src/lib/contacts/testimonials';
 
 export const JOURNEY_NAME = 'Webinar Funnel — Swapnil Gautam';
 export const TAGS = ['webinar_registered', 'payment_link_sent', 'callback_requested', 'paid', 'manually_closed', 'closed_lost', 'customer', 'payment_screenshot'] as const;
@@ -235,6 +236,36 @@ let at = t;
 if (h >= ${DAY_END_HOUR}) at = d + DAY + MORNING <= latest ? d + DAY + MORNING : d + EVENING;
 else if (h < ${DAY_START_HOUR}) at = d + MORNING <= latest ? d + MORNING : d - DAY + EVENING;
 return { at: new Date(at - IST).toISOString() };`;
+
+// Plans the next testimonial videos for this lead. First visit: 3 from the
+// smallest 4; every later "Yes, show more": the next one, smallest first.
+// Remembers what was sent in its own output (nodes.testimonials).
+export { TESTIMONIAL_VIDEOS };
+export const testimonialVideosCode = `const V = ${JSON.stringify(TESTIMONIAL_VIDEOS.map((x) => ({ n: x.name, u: x.url })))};
+const prev = ($input.nodes && $input.nodes.testimonials) || null;
+let order = prev && Array.isArray(prev.order) ? prev.order : null;
+let done = prev && Number(prev.done) ? Number(prev.done) : 0;
+if (!order) {
+  const isPart2 = (i) => /part 2/i.test(V[i].n);
+  const pool = [], rest = [];
+  for (let i = 0; i < V.length; i++) (pool.length < ${TESTIMONIAL_POOL} && !isPart2(i) ? pool : rest).push(i);
+  const key = String(($input.contact && ($input.contact.id || $input.contact.phone)) || $input.now || '');
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619) >>> 0;
+  for (let i = pool.length - 1; i > 0; i--) { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; const j = h % (i + 1); const t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+  // part 2 right after its part 1
+  const tail = rest.filter((i) => !isPart2(i)), p2 = rest.filter(isPart2);
+  for (const i of p2) { const base = V[i].n.replace(/ \\(part 2\\)/i, ''); const at = tail.findIndex((k) => V[k].n.indexOf(base) === 0); tail.splice(at < 0 ? tail.length : at + 1, 0, i); }
+  order = pool.slice(0, ${TESTIMONIAL_FIRST}).concat(pool.slice(${TESTIMONIAL_FIRST}), tail);
+}
+const take = done === 0 ? ${TESTIMONIAL_FIRST} : 1;
+const now = order.slice(done, done + take);
+done += now.length;
+// The "more" button alternates its label: two taps in a row are two choices,
+// not one repeated (the engine ignores the same choice within 3 minutes).
+const out = { order, done, n: now.length, left: order.length - done, more: done % 2 ? 'Yes, show more' : 'Show next video' };
+now.forEach((i, k) => { out['v' + (k + 1)] = V[i].u; out['c' + (k + 1)] = '⭐ ' + V[i].n; });
+return out;`;
 
 export function buildJourney(tag: TagIds, ownerUserId: string, opts: { nurtureSpreadMin?: number } = {}): JourneyGraph {
   const nodes: JourneyNode[] = [];
@@ -528,10 +559,23 @@ export function buildJourney(tag: TagIds, ownerUserId: string, opts: { nurtureSp
   // (capped, no more testimonials) → Stage C nurture.
   // No testimonials set in Settings (empty or the "PASTE …" placeholder) →
   // never send a blank message: offer a call / joining instead.
-  add('testimonials', 'condition', 'Testimonials set in Settings?', { kind: 'expression', left: '{{ vars.testimonials_text }}', op: 'not_empty', right: '' }, { yes: 'testi_real', no: 'testi_none' });
-  add('testi_real', 'condition', 'Not the placeholder?', { kind: 'expression', left: '{{ vars.testimonials_text }}', op: 'not_contains', right: 'PASTE' }, { yes: 'testi_send', no: 'testi_none' });
-  add('testi_send', 'send_text', 'Send testimonials', {
-    text: '{{ vars.testimonials_text }}\n\n_Results may vary from person to person._',
+  // Testimonial videos (free: they just tapped, so the 24h window is open).
+  // 3 small ones first, then "Want to see more?" → one more per "Yes".
+  add('testimonials', 'code', 'Pick testimonial videos', { code: testimonialVideosCode }, { success: 'tv_any', error: 'testi_none' });
+  add('tv_any', 'condition', 'Any video left?', { kind: 'expression', left: '{{ nodes.testimonials.n }}', op: 'not_equals', right: '0' }, { yes: 'tv_1', no: 'tv_done' });
+  for (const k of [1, 2, 3]) {
+    add(`tv_${k}`, 'send_media', `Testimonial video ${k}`, { media_type: 'video', url: `{{ nodes.testimonials.v${k} }}`, caption: `{{ nodes.testimonials.c${k} }}` },
+      { next: k < 3 ? `tv_has${k + 1}` : 'tv_more_q' });
+    if (k < 3) add(`tv_has${k + 1}`, 'condition', `Video ${k + 1} planned?`, { kind: 'expression', left: `{{ nodes.testimonials.v${k + 1} }}`, op: 'not_empty', right: '' }, { yes: `tv_${k + 1}`, no: 'tv_more_q' });
+  }
+  add('tv_more_q', 'condition', 'More videos left?', { kind: 'expression', left: '{{ nodes.testimonials.left }}', op: 'not_equals', right: '0' }, { yes: 'tv_more', no: 'tv_done' });
+  add('tv_more', 'send_buttons', 'Want to see more?', {
+    text: 'Want to see more success stories? 😊\n\n_Results may vary from person to person._',
+    buttons: [{ title: '{{ nodes.testimonials.more }}' }, { title: 'Ready to Join' }, { title: 'Talk to my team' }],
+  }, { next: 'testi_plan' });
+  add('tv_done', 'send_buttons', 'All videos seen', {
+    text: `That's all our stories for now, ${NAME} 😊\n\nReady to start your own journey?\n\n_Results may vary from person to person._`,
+    buttons: [{ title: 'Ready to Join' }, { title: 'Talk to my team' }],
   }, { next: 'testi_plan' });
   add('testi_plan', 'code', 'Plan reminder (daytime, inside 24h)', { code: testimonialPlanCode }, { success: 'reply_testi', error: 'reply_testi' });
   add('testi_none', 'send_buttons', 'No testimonials set: offer a call', {
@@ -556,10 +600,13 @@ export function buildJourney(tag: TagIds, ownerUserId: string, opts: { nurtureSp
       { op: 'starts_with', value: '2', label: '2 Callback' },
       { op: 'contains', value: 'call', label: 'Request Callback' },
       { op: 'contains', value: 'talk', label: 'Talk to team' },
+      { op: 'contains', value: 'show more', label: 'Yes, show more' },
+      { op: 'contains', value: 'next video', label: 'Show next video' },
       // Another check-in button tapped right after "Want to see testimonials".
       { op: 'contains', value: 'attend', label: "Couldn't attend" },
     ],
-  }, { case_0: 'pay_link', case_1: 'pay_link', case_2: 'callback_on', case_3: 'callback_on', case_4: 'callback_on', case_5: 'set_reschedule', default: 't5_retry' });
+  }, { case_0: 'pay_link', case_1: 'pay_link', case_2: 'callback_on', case_3: 'callback_on', case_4: 'callback_on', case_5: 'testimonials', case_6: 'tv_again', case_7: 'set_reschedule', default: 't5_retry' });
+  add('tv_again', 'condition', 'Next video (alternate button)', { kind: 'expression', left: 'yes', op: 'equals', right: 'yes' }, { yes: 'testimonials', no: 'testimonials' });
   add('t5_retry', 'send_text', 'Ask for 1–2', { text: 'Please reply 1 to join Revibe or 2 to request a callback from my team. 🙏' }, { next: 'reply_t5' });
 
   // Attend again → next webinar link → reminder loop.

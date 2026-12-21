@@ -34,3 +34,15 @@ describe('testimonialsMessage', () => {
     expect(testimonialsMessage(withIt)).toBe(withIt);
   });
 });
+
+describe('testimonial videos', () => {
+  it('the webhook picks the same first 3 as the journey, all under WhatsApp’s 16 MB', async () => {
+    const { firstTestimonialVideos, TESTIMONIAL_VIDEOS } = await import('./testimonials');
+    const { testimonialVideosCode } = await import('../../../scripts/swapnil/journey-graph');
+    for (const id of ['c1', 'c2', '2f0c1b9e-7a44-4d0e-9a51-2c6b8d0e1f23']) {
+      const out = new Function('$input', testimonialVideosCode)({ contact: { id }, nodes: {}, now: '2026-12-21T10:00:00Z' });
+      expect(firstTestimonialVideos(id).map((v) => v.url)).toEqual([out.v1, out.v2, out.v3]);
+    }
+    expect(TESTIMONIAL_VIDEOS.every((v) => v.mb < 16 && v.url.startsWith('https://'))).toBe(true);
+  });
+});
