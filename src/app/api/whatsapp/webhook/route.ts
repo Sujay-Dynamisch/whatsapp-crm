@@ -21,7 +21,7 @@ import {
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
-import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
+import { dispatchInboundToAiReply, showTypingIndicator } from '@/lib/ai/auto-reply'
 import { clearNotOnWhatsApp } from '@/lib/contacts/not-on-whatsapp'
 import { recordButtonClick, requestCallbackFromTap } from '@/lib/whatsapp/button-clicks'
 import { detectCallbackIntent } from '@/lib/callbacks/intent'
@@ -936,6 +936,11 @@ async function processMessage(
   // may still be real): don't answer it and don't treat it as their reply.
   const skipAuto = isBot || (message.type === 'text' && isCertainAutoReply(contentText));
 
+  // Blue ticks + "typing…" right away, like other WhatsApp tools — not only
+  // once every step below is done (that took 15-20 s). Runs alongside the
+  // steps below; awaited at the end. Never throws.
+  const readReceipt = skipAuto ? Promise.resolve() : showTypingIndicator(supabaseAdmin(), accountId, message.id)
+
   // A payment screenshot (image read by the AI's vision model): tag the
   // lead `payment_screenshot` (a journey exit tag → their journey stops)
   // and alert their caller to verify. Runs even when the AI is off here.
@@ -1184,6 +1189,7 @@ async function processMessage(
       })
     )
   }
+  await readReceipt
   const repliedAfterMs = Date.now() - startedAt
 
   // message.received webhook (public API). Awaited — not fire-and-forget

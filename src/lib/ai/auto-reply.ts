@@ -312,7 +312,8 @@ async function hasNewerInbound(
  * every failure (no WhatsApp config, bad token, Meta 4xx) with a warning
  * — the indicator is cosmetic, the reply is not.
  */
-async function showTypingIndicator(
+/** Mark the lead's message read (blue ticks) and show "typing…". Never throws. */
+export async function showTypingIndicator(
   db: ReturnType<typeof supabaseAdmin>,
   accountId: string,
   inboundMessageId: string,
