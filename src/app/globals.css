@@ -445,6 +445,62 @@ body {
 .lp-reveal { transition: opacity .7s ease-out, transform .7s ease-out, filter .7s ease-out; }
 .lp-reveal.lp-reveal-hidden { opacity: 0; transform: translateY(24px); filter: blur(2px); }
 
+/* Public landing page: soft paper surface, gentle ambient movement, and
+   restrained interaction motion. Scoped names avoid changing the dashboard. */
+.lp-hero-wash {
+  background:
+    radial-gradient(ellipse at 10% 5%, rgba(247, 231, 217, .64), transparent 36%),
+    radial-gradient(ellipse at 90% 24%, rgba(237, 230, 221, .54), transparent 34%),
+    linear-gradient(180deg, #fffdfa 0%, #ffffff 100%);
+}
+.lp-workspace-stage {
+  background:
+    radial-gradient(ellipse at 14% 26%, rgba(242, 219, 202, .48), transparent 32%),
+    radial-gradient(ellipse at 86% 63%, rgba(230, 224, 243, .36), transparent 34%);
+}
+.lp-highlight {
+  background-image: linear-gradient(transparent 88%, #e88450 88%, #e88450 95%, transparent 95%);
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  animation: lp-underline-in .9s .55s cubic-bezier(.2,.8,.2,1) forwards;
+}
+.lp-cursor { position: fixed; inset: 0 auto auto 0; z-index: 100; width: 34px; height: 34px; opacity: 0; pointer-events: none; will-change: transform, opacity; }
+.lp-cursor-ring { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid rgba(78,58,42,.44); border-radius: 50%; background: rgba(255,255,255,.2); box-shadow: 0 2px 8px rgba(78,58,42,.08); backdrop-filter: blur(3px); transition: width .22s cubic-bezier(.2,.8,.2,1), height .22s cubic-bezier(.2,.8,.2,1), border-color .22s ease, background-color .22s ease, transform .22s cubic-bezier(.2,.8,.2,1); }
+.lp-cursor-dot { width: 5px; height: 5px; border-radius: 50%; background: #d87543; transition: width .2s ease, height .2s ease, background-color .2s ease; }
+.lp-cursor[data-active="true"] .lp-cursor-ring { width: 48px; height: 48px; border-color: rgba(184,104,64,.62); background: rgba(242,125,50,.1); }
+.lp-cursor[data-active="true"] .lp-cursor-dot { width: 7px; height: 7px; background: #b96840; }
+.lp-cursor[data-pressed="true"] .lp-cursor-ring { transform: scale(.84); }
+html.lp-cursor-enabled .lp, html.lp-cursor-enabled .lp a, html.lp-cursor-enabled .lp button { cursor: none; }
+.lp-float-slow { animation: lp-float-soft 6s ease-in-out infinite; }
+.lp-float-late { animation: lp-float-soft 6s 1.2s ease-in-out infinite; }
+.lp-ribbon { animation: lp-ribbon-drift 16s ease-in-out infinite alternate; }
+.lp-night-glow {
+  background:
+    radial-gradient(ellipse at 50% -25%, rgba(114, 164, 122, .22), transparent 55%),
+    radial-gradient(ellipse at 90% 85%, rgba(121, 101, 166, .12), transparent 38%);
+}
+.lp-flow-line::after {
+  content: "";
+  display: block;
+  width: 22%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #4f9e68, transparent);
+  animation: lp-flow 3.6s ease-in-out infinite;
+}
+.lp-marquee-mask { overflow: hidden; }
+.lp-industries { animation: lp-marquee 38s linear infinite; }
+.lp-industries:hover, .lp-industries:focus-within { animation-play-state: paused; }
+.lp-detail-card { transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease; }
+.lp-detail-card:hover { transform: translateY(-3px); border-color: #cbd9ca; box-shadow: 0 16px 42px rgba(35, 50, 39, .07); }
+@keyframes lp-float-soft { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+@keyframes lp-ribbon-drift { from { transform: rotate(-7deg) translateX(-1%); } to { transform: rotate(-4deg) translateX(1%); } }
+@keyframes lp-flow { 0% { transform: translateX(-10%); opacity: 0; } 25%, 75% { opacity: 1; } 100% { transform: translateX(360%); opacity: 0; } }
+@keyframes lp-underline-in { to { background-size: 100% 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .lp-float-slow, .lp-float-late, .lp-ribbon, .lp-industries, .lp-highlight { animation: none; background-size: 100% 100%; }
+  .lp-detail-card { transition: none; }
+}
+
 /* ------------------------------------------------------------------
    Inbox — WhatsApp-style surfaces (scoped: only the inbox uses these).
    Outgoing / incoming bubbles redefine the theme tokens locally so every
