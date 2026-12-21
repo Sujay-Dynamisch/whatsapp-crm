@@ -39,7 +39,7 @@ All times are IST.
 | 3.1 | Registration confirmation | Right after registering | `sg_registration_confirmed` (Utility) | |
 | 3.2 | 1-hour reminder | 7 PM (Sunday: 2 PM) | `sg_webinar_session_reminder` (Utility) | |
 | 3.3 | Next-morning check-in with 4 buttons | 7 AM the next day | `sg_webinar_followup` (Utility) | |
-| 3.4 | Stage A: check-in again to a silent lead | Next 11 AM ≥24h after the first check-in (day 3) | `sg_webinar_followup` (Utility) — no marketing | |
+| 3.4 | Stage A: check-in again to a silent lead | Next 11 AM ≥72h after the first check-in | `sg_webinar_followup` (Utility) — no marketing | |
 | 3.5 | Lead closed as lost | The next day (11 AM) | `closed_lost` tag; no more messages | |
 
 There is no 2 PM reminder (removed on purpose) and no automatic re-invite.
@@ -84,7 +84,7 @@ Meta-safety rules, checked before every marketing message:
 
 | # | Rule | Expected | ✓ |
 |---|---|---|---|
-| 6.1 | At most 1 marketing message per person in 48h | A send due within 48h is moved to a later day (**it no longer uses up a follow-up**) | |
+| 6.1 | At least 72h between follow-ups to one person (check-in, its re-send, registration status, payment pending) | A send due within 72h of the last one is moved to a later day (**it does not use up a follow-up**) | |
 | 6.2 | The last 2 marketing messages were refused or unread for 24h | Stop and close as lost | |
 | 6.3 | A refused message (131049) is never retried | Moves on to the next step | |
 | 6.4 | A message that was retried and delivered counts as delivered | It is not counted as "ignored" | |
