@@ -123,6 +123,24 @@ describe('buildConversationContext — customer images & videos', () => {
       },
       { role: 'user', content: '[The customer sent an image (you cannot see it)]\nsee this' },
       { role: 'user', content: '[The customer sent a video — you cannot watch videos]' },
+      { role: 'assistant', content: '[You sent an image]' },
+    ])
+  })
+
+  it('tells the model which testimonial videos it already sent', async () => {
+    const out = await buildConversationContext(
+      fake([
+        { sender_type: 'customer', content_type: 'text', content_text: 'Want to see testimonials', transcript: null },
+        { sender_type: 'bot', content_type: 'video', content_text: '⭐ Pawan Yadhav (part 1)', transcript: null },
+        { sender_type: 'bot', content_type: 'video', content_text: '⭐ Firoz Khan https://x.supabase.co/v.mp4', transcript: null },
+        { sender_type: 'agent', content_type: 'video', content_text: 'Webinar recap', transcript: null },
+      ]),
+      'conv-1',
+    )
+    expect(out.slice(1)).toEqual([
+      { role: 'assistant', content: '[You sent a testimonial video: Pawan Yadhav (part 1)]' },
+      { role: 'assistant', content: '[You sent a testimonial video: Firoz Khan]' },
+      { role: 'assistant', content: '[You sent a video: Webinar recap]' },
     ])
   })
 })
