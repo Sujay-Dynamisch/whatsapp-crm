@@ -29,6 +29,11 @@ describe('scoreBot — bots', () => {
 });
 
 describe('scoreBot — people are never flagged', () => {
+  it('typing "Want to see testimonials" 3 times (21 Dec 2026 false positive)', () => {
+    const m = [us(0), them(60, 'Want to see testimonials'), us(70), them(900, 'Want to see testimonials'), us(910), them(3600, 'Want to see testimonials'), them(3650, 'Yes, show more')];
+    expect(scoreBot(m, NOW).bot).toBe(false);
+  });
+
   it('a normal back-and-forth', () => {
     const m = [us(0), them(40, 'Hi, what is the fee?'), us(45), them(120, 'Ok and is it online?'), us(125), them(300, 'Thanks')];
     expect(scoreBot(m, NOW).bot).toBe(false);

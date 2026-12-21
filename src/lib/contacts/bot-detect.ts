@@ -23,6 +23,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { NOT_ON_WHATSAPP_TAG } from './not-on-whatsapp';
+import { isMoreVideosRequest, isTestimonialRequest } from './testimonials';
 
 export const BOT_TAG = 'bot_detected';
 export const BOT_REASON = 'Automated number (bot) — not a person';
@@ -121,6 +122,9 @@ export function scoreBot(messages: ChatMessage[], now = new Date()): BotVerdict 
     const text = (m.content_text ?? '').trim();
     // Placeholders for content we can't show ("[Unsupported message type …]") prove nothing.
     if (!text || /^\[unsupported/i.test(text)) continue;
+    // Our own menu commands ("Want to see testimonials", "Yes, show more"): a
+    // person asking again is not a bot loop (21 Dec 2026: a lead typed it 3×).
+    if ((isTestimonialRequest(text) || isMoreVideosRequest(text)) && !looksLikeAutoReply(text)) continue;
     const fast = lastOutboundAt !== null && at - lastOutboundAt >= 0 && at - lastOutboundAt <= INSTANT_MS && text.length >= INSTANT_MIN_CHARS;
     const auto = looksLikeAutoReply(text);
     if (fast) instant++;

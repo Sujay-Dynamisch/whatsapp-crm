@@ -21,7 +21,7 @@ import {
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
-import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
+import { dispatchInboundToAiReply, showTypingIndicator } from '@/lib/ai/auto-reply'
 import { clearNotOnWhatsApp } from '@/lib/contacts/not-on-whatsapp'
 import { recordButtonClick, requestCallbackFromTap } from '@/lib/whatsapp/button-clicks'
 import { detectCallbackIntent } from '@/lib/callbacks/intent'
@@ -1143,6 +1143,8 @@ async function processMessage(
   if (!skipAuto && !contentConsumed && !journeyHandled && (isTestimonialRequest(inboundText) || isMoreVideosRequest(inboundText))) {
     testimonialsSent = await timed('testimonials', async () => {
       try {
+        // Blue ticks + "typing…" while the videos go out (as the AI reply does).
+        await showTypingIndicator(supabaseAdmin(), accountId, message.id)
         const { data: sentRows } = await supabaseAdmin()
           .from('messages')
           .select('content_text')
