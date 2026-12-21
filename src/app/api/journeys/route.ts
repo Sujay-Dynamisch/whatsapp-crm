@@ -21,10 +21,11 @@ export async function GET() {
     if (error) throw error;
 
     // Counted per PERSON, not per run: a callback follow-up or a re-entry
-    // starts a new run for the same contact. A paying lead's run ends
-    // 'completed' (engine PAID_TAG_NAMES), so this matches the Run history
-    // filter exactly. Counted in the database (migration 106); before it is
-    // applied, falls back to reading the runs page by page.
+    // starts a new run for the same contact. Counted by where the person is
+    // now: active again = in progress, latest run failed = failed, otherwise
+    // completed (a paying lead's run ends 'completed', engine PAID_TAG_NAMES).
+    // Counted in the database (migration 119); if that fails, falls back to
+    // reading the runs page by page.
     const ids = (journeys ?? []).map((j) => j.id);
     const stats = new Map<string, { in_progress: number; completed: number; failed: number; total: number }>();
     const { data: agg, error: aggErr } = ids.length
@@ -41,27 +42,31 @@ export async function GET() {
       }
     } else {
       for (const id of ids) {
-        const people = new Map<string, Set<string>>();
+        const people = new Map<string, { statuses: Set<string>; latest: string; at: string }>();
         for (let from = 0; ; from += 1000) {
           const { data: rows, error: runErr } = await supabase
             .from('journey_enrollments')
-            .select('contact_id, status')
+            .select('contact_id, status, entered_at')
             .eq('journey_id', id)
             .order('id')
             .range(from, from + 999);
           if (runErr) throw runErr;
           for (const r of rows ?? []) {
-            const set = people.get(r.contact_id) ?? new Set<string>();
-            set.add(r.status);
-            people.set(r.contact_id, set);
+            const p = people.get(r.contact_id) ?? { statuses: new Set<string>(), latest: '', at: '' };
+            p.statuses.add(r.status);
+            if ((r.entered_at ?? '') >= p.at) {
+              p.latest = r.status;
+              p.at = r.entered_at ?? '';
+            }
+            people.set(r.contact_id, p);
           }
           if (!rows || rows.length < 1000) break;
         }
         const s = { in_progress: 0, completed: 0, failed: 0, total: people.size };
-        for (const statuses of people.values()) {
-          if (statuses.has('completed')) s.completed++;
-          else if (statuses.has('active') || statuses.has('waiting')) s.in_progress++;
-          else if (statuses.has('failed')) s.failed++;
+        for (const { statuses, latest } of people.values()) {
+          if (statuses.has('active') || statuses.has('waiting')) s.in_progress++;
+          else if (latest === 'failed') s.failed++;
+          else if (statuses.has('completed')) s.completed++;
         }
         stats.set(id, s);
       }
