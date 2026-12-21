@@ -16,6 +16,13 @@ interface DbMessage {
  */
 function messageText(m: DbMessage): string {
   const caption = (m.content_text || '').trim()
+  // Our own images / videos (testimonial videos are captioned "⭐ Name"):
+  // the model must know what the lead has already been sent.
+  if (m.sender_type !== 'customer' && (m.content_type === 'image' || m.content_type === 'video')) {
+    const label = caption.replace(/https?:\/\/\S+/g, '').trim()
+    if (m.content_type === 'video' && label.startsWith('⭐')) return `[You sent a testimonial video: ${label.slice(1).trim()}]`
+    return `[You sent ${m.content_type === 'video' ? 'a video' : 'an image'}${label ? `: ${label}` : ''}]`
+  }
   if (m.content_type === 'image') {
     const seen = (m.transcript || '').trim()
     return `[The customer sent an image${seen ? `: ${seen}` : ' (you cannot see it)'}]${caption ? `\n${caption}` : ''}`
@@ -30,9 +37,9 @@ function messageText(m: DbMessage): string {
  * Fetch the last N messages of a conversation that carry something to
  * model and map them to the provider-neutral chat shape. Customer messages
  * become `user`; agent and bot messages become `assistant`. Text,
- * interactive replies, transcribed voice notes, and customer images /
- * videos (as a short description) are included; templates and other
- * media are not.
+ * interactive replies, transcribed voice notes, customer images / videos
+ * (as a short description) and our own images / videos (as "[You sent …]")
+ * are included; templates and other media are not.
  *
  * Ordered oldest-first (chronological) so the transcript reads
  * naturally and the most recent customer message lands last.
@@ -59,8 +66,6 @@ export async function buildConversationContext(
 
   const rows = ((data ?? []) as unknown as DbMessage[]).reverse()
   return rows
-    // Only the customer's media: an agent's image has no text for the model.
-    .filter((m) => m.sender_type === 'customer' || (m.content_type !== 'image' && m.content_type !== 'video'))
     .map((m) => ({ m, text: messageText(m) }))
     .filter(({ text }) => text)
     .map(({ m, text }) => ({
