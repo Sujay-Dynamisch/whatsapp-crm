@@ -136,7 +136,7 @@ export function ModelStatusCard() {
                 </span>{' '}
                 daily requests left
                 {q.reset_requests_at && q.remaining_requests! < q.limit_requests! && <> · fully back by {time(q.reset_requests_at)}</>}
-                {' '}· checked {ago(q.updated_at)}. Background checks (callback / opt-out intent, translation) use this limit too.
+                {' '}· checked {ago(q.updated_at)}. Background checks (intent, translation) run on the backup model.
               </p>
             </>
           ) : (
