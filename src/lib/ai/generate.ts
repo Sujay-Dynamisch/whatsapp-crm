@@ -4,6 +4,7 @@ import {
   type AiUsage,
   type ChatMessage,
   type GenerateResult,
+  type RateLimitInfo,
 } from './types'
 import { HANDOFF_SENTINEL, PAYMENT_CLAIM_SENTINEL, aiRequestTimeoutMs } from './defaults'
 import { generateOpenAi } from './providers/openai'
@@ -11,6 +12,7 @@ import { generateAnthropic } from './providers/anthropic'
 import { generateOpenAiCompatible } from './providers/openai-compatible'
 import { AI_PROVIDER_INFO, isAiProvider } from './providers/registry'
 import { toWhatsAppFormat } from './whatsapp-format'
+import { recordProviderStatus } from './provider-status'
 
 export interface GenerateArgs {
   config: AiConfig
@@ -28,10 +30,16 @@ export interface GenerateArgs {
 export async function generateReply(args: GenerateArgs): Promise<GenerateResult> {
   // Primary first; on any failure (quota / rate limit / bad key / timeout /
   // provider error) retry once on the backup provider (migration 096).
+  // Both attempts get the SAME system prompt and conversation history, so
+  // switching to the backup keeps the full context. Each attempt records
+  // the provider's rate-limit status (free quota left) for the AI page.
+  const { accountId } = args.config
   try {
     const out = await generateOnce(args)
+    if (accountId) void recordProviderStatus({ accountId, provider: args.config.provider, model: args.config.model, rateLimit: lastRateLimit(out), error: null })
     return { ...out, provider: args.config.provider, model: args.config.model, usedFallback: false }
   } catch (err) {
+    if (accountId) void recordProviderStatus({ accountId, provider: args.config.provider, model: args.config.model, rateLimit: err instanceof AiError ? err.rateLimit ?? null : null, error: err })
     const fb = args.config.fallback
     if (!fb) throw err
     console.warn(
@@ -39,8 +47,9 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     )
     const out = await generateOnce({
       ...args,
-      config: { ...args.config, provider: fb.provider, model: fb.model, baseUrl: fb.baseUrl, apiKey: fb.apiKey, fallback: null },
+      config: { ...args.config, provider: fb.provider, model: fb.model, baseUrl: fb.baseUrl, apiKey: fb.apiKey, fallback: null, accountId: undefined },
     })
+    if (accountId) void recordProviderStatus({ accountId, provider: fb.provider, model: fb.model, rateLimit: lastRateLimit(out), error: null })
     return { ...out, provider: fb.provider, model: fb.model, usedFallback: true }
   }
 }
@@ -65,7 +74,7 @@ async function generateOnce(args: GenerateArgs): Promise<GenerateResult> {
     })
   }
 
-  let result: { text: string; usage: AiUsage | null }
+  let result: { text: string; usage: AiUsage | null; rateLimit?: RateLimitInfo | null }
   switch (info.adapter) {
     case 'openai':
       result = await generateOpenAi(providerArgs)
@@ -82,8 +91,15 @@ async function generateOnce(args: GenerateArgs): Promise<GenerateResult> {
       break
   }
 
-  return parseGeneration(result.text, result.usage)
+  const parsed = parseGeneration(result.text, result.usage)
+  if (result.rateLimit) RATE_LIMITS.set(parsed, result.rateLimit)
+  return parsed
 }
+
+// Rate-limit headers travel beside the result (not on it), so callers and
+// tests see the same GenerateResult shape as before.
+const RATE_LIMITS = new WeakMap<GenerateResult, RateLimitInfo>()
+const lastRateLimit = (out: GenerateResult) => RATE_LIMITS.get(out) ?? null
 
 /**
  * Split the raw model output into `{ text, handoff, usage }`. The

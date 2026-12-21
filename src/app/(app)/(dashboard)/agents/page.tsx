@@ -9,6 +9,7 @@ import { AiPlayground } from '@/components/agents/ai-playground';
 import { AiUsageCard } from '@/components/agents/ai-usage';
 import { AiConfig } from '@/components/settings/ai-config';
 import { BackupModelCard } from '@/components/agents/backup-model-card';
+import { ModelStatusCard } from '@/components/agents/model-status-card';
 import { WindowKeepaliveCard } from '@/components/agents/window-keepalive-card';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
@@ -106,6 +107,7 @@ export default function AgentsPage() {
           </TabsContent>
 
           <TabsContent value="setup" className="mt-4">
+            {canViewUsage && <ModelStatusCard />}
             <AiConfig />
             <BackupModelCard />
             {hasFeature('window_keepalive') && <WindowKeepaliveCard />}
@@ -113,6 +115,7 @@ export default function AgentsPage() {
 
           {canViewUsage && (
             <TabsContent value="usage" className="mt-4">
+              <ModelStatusCard />
               <AiUsageCard />
             </TabsContent>
           )}

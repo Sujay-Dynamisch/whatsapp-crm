@@ -32,6 +32,8 @@ export interface AiConfig {
    *  knowledge base is embedded and semantic retrieval turns on; when
    *  null, retrieval falls back to lexical full-text search. */
   embeddingsApiKey: string | null
+  /** Owning account — lets each call record the provider's rate-limit status (migration 120). */
+  accountId?: string
   /** Backup provider tried when the primary fails (migration 096). */
   fallback?: { provider: AiProvider; model: string; baseUrl: string | null; apiKey: string } | null
 }
@@ -53,10 +55,20 @@ export interface AiUsage {
   totalTokens: number
 }
 
+/** Rate-limit headers a provider sent back (Groq: requests per DAY, tokens per minute). */
+export interface RateLimitInfo {
+  limitRequests: number | null
+  remainingRequests: number | null
+  resetRequestsAt: string | null
+  limitTokens: number | null
+  remainingTokens: number | null
+}
+
 /** Raw text + usage a provider adapter returns before handoff parsing. */
 export interface ProviderResult {
   text: string
   usage: AiUsage | null
+  rateLimit?: RateLimitInfo | null
 }
 
 /** Outcome of a generation call. */
@@ -83,6 +95,8 @@ export interface GenerateResult {
 export class AiError extends Error {
   readonly code: string
   readonly status: number
+  /** Rate-limit headers on the failed response, when the provider sent any. */
+  rateLimit?: RateLimitInfo | null
   constructor(message: string, opts: { code?: string; status?: number } = {}) {
     super(message)
     this.name = 'AiError'
