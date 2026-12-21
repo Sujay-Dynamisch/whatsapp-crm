@@ -123,6 +123,12 @@ export function tokenAlertKey(state: TokenState, expiresAt: string | null, now: 
   return days <= 1 ? 'expiring:1' : days <= 3 ? 'expiring:3' : `expiring:${EXPIRY_WARN_DAYS}`;
 }
 
+/** Tax Meta adds on top of the balance (India: 18% GST), shown as an estimate the way Meta shows it. */
+export const BILL_TAX_RATE: Record<string, number> = { INR: 0.18 };
+export function taxOf(balance: number, currency: string | null): number {
+  return Math.round(balance * (BILL_TAX_RATE[currency || 'INR'] ?? 0) * 100) / 100;
+}
+
 export function balanceOf(m: Pick<MonitorRow, 'bill_base' | 'bill_spent'>): number {
   return Math.round((Number(m.bill_base) + Number(m.bill_spent)) * 100) / 100;
 }
@@ -345,6 +351,7 @@ export function monitorView(m: MonitorRow | null) {
       level: m ? billLevel(m) : ('off' as BillLevel),
       enabled: m?.bill_enabled ?? false,
       balance: m ? balanceOf(m) : 0,
+      tax: m ? taxOf(balanceOf(m), m.bill_currency) : 0,
       limit: Number(m?.bill_limit ?? 2000),
       currency: m?.bill_currency ?? 'INR',
       since: m?.bill_since ?? null,
