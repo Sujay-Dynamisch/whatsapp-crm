@@ -42,9 +42,9 @@ import { isUnsubscribeText, tagContactAsUnsubscribed } from '@/lib/contacts/unsu
 import { detectOptOut } from '@/lib/contacts/opt-out-intent'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 import { checkAndMarkBot, isCertainAutoReply } from '@/lib/contacts/bot-detect'
-import { approvedTestimonials, firstTestimonialVideos, isTestimonialRequest, testimonialsMessage } from '@/lib/contacts/testimonials'
+import { TESTIMONIAL_MORE_TEXT, isMoreVideosRequest, isTestimonialRequest, nextTestimonialVideos, testimonialCaption, testimonialDoneText } from '@/lib/contacts/testimonials'
 import { handlePaymentScreenshot } from '@/lib/payments/screenshot'
-import { engineSendMedia, engineSendText } from '@/lib/flows/meta-send'
+import { engineSendInteractiveButtons, engineSendMedia } from '@/lib/flows/meta-send'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -1135,28 +1135,34 @@ async function processMessage(
   // owns its eligibility gates + try/catch and never throws.
   // Images (e.g. a payment screenshot) and videos count too, caption or not.
   // "Send testimonials" (typed, or a button tap the journey didn't handle —
-  // e.g. their run has ended): 3 short testimonial videos (the same ones the
-  // journey would pick) and then the approved text word for word, instead of
-  // leaving it to the AI (src/lib/contacts/testimonials.ts).
+  // e.g. their run has ended) and "Yes, show more" / "Show next video":
+  // the same testimonial videos the journey sends (3 first, then one at a
+  // time, never one already sent), then "Want to see more?" buttons.
+  // No text testimonials, no AI (src/lib/contacts/testimonials.ts).
   let testimonialsSent = false
-  if (!skipAuto && !contentConsumed && !journeyHandled && isTestimonialRequest(inboundText)) {
+  if (!skipAuto && !contentConsumed && !journeyHandled && (isTestimonialRequest(inboundText) || isMoreVideosRequest(inboundText))) {
     testimonialsSent = await timed('testimonials', async () => {
       try {
-        const approved = await approvedTestimonials(supabaseAdmin(), accountId)
-        if (!approved) return false
+        const { data: sentRows } = await supabaseAdmin()
+          .from('messages')
+          .select('content_text')
+          .eq('conversation_id', conversation.id)
+          .eq('content_type', 'video')
+          .like('content_text', '⭐ %')
+          .neq('status', 'failed')
+          .limit(50)
+        const next = nextTestimonialVideos(contactRecord.id, (sentRows ?? []).map((r: { content_text: string | null }) => String(r.content_text ?? '')))
         const ctx = { accountId, userId: configOwnerUserId, conversationId: conversation.id, contactId: contactRecord.id }
-        for (const v of firstTestimonialVideos(contactRecord.id)) {
-          await engineSendMedia({ ...ctx, kind: 'video', link: v.url, caption: `⭐ ${v.name}` }).catch((err) =>
+        for (const v of next.now) {
+          await engineSendMedia({ ...ctx, kind: 'video', link: v.url, caption: testimonialCaption(v.name) }).catch((err) =>
             console.error('[webhook] testimonial video failed:', err instanceof Error ? err.message : err),
           )
         }
-        await engineSendText({
-          accountId,
-          userId: configOwnerUserId,
-          conversationId: conversation.id,
-          contactId: contactRecord.id,
-          text: testimonialsMessage(approved),
-        })
+        await engineSendInteractiveButtons(
+          next.left > 0
+            ? { ...ctx, bodyText: TESTIMONIAL_MORE_TEXT, buttons: [{ id: 'testi:more', title: next.more }, { id: 'testi:join', title: 'Ready to Join' }, { id: 'testi:team', title: 'Talk to my team' }] }
+            : { ...ctx, bodyText: testimonialDoneText(contactRecord.name?.trim() || 'there'), buttons: [{ id: 'testi:join', title: 'Ready to Join' }, { id: 'testi:team', title: 'Talk to my team' }] },
+        )
         return true
       } catch (err) {
         console.error('[webhook] testimonials send failed:', err instanceof Error ? err.message : err)
