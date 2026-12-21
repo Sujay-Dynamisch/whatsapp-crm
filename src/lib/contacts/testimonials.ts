@@ -1,15 +1,11 @@
 // ============================================================
-// Approved testimonials, sent directly — not left to the AI.
+// Testimonial videos, sent directly — not left to the AI.
 //
-// The journey Settings step holds the approved text (testimonials_text).
-// The journey sends it on its menu buttons; any OTHER "send testimonials"
-// message (journey ended, typed in chat, a closed lead) used to reach the
-// AI, which did not reliably send it. Now the webhook answers such a
-// request with the exact approved text itself (no LLM call), and the AI
-// stays out of it. No text configured → the AI answers as before.
+// Any "send testimonials" message the journey does not handle (typed in
+// chat, journey ended, a closed lead) is answered here by the webhook with
+// the same videos the journey sends — 3 first, then "Want to see more?",
+// then one at a time. No Instagram text, no LLM call.
 // ============================================================
-
-import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const RESULTS_DISCLAIMER = '_Results may vary from person to person._';
 
@@ -20,21 +16,6 @@ const REQUEST =
 export function isTestimonialRequest(text: string | null | undefined): boolean {
   const t = (text ?? '').trim();
   return t.length > 0 && t.length <= 200 && REQUEST.test(t);
-}
-
-/** The approved testimonials from the account's live journey Settings (null if none / placeholder). */
-export async function approvedTestimonials(db: SupabaseClient, accountId: string): Promise<string | null> {
-  const { data } = await db.from('journeys').select('graph').eq('account_id', accountId).eq('status', 'active');
-  for (const j of data ?? []) {
-    const nodes = (j.graph as { nodes?: { type: string; config?: { assignments?: { key?: string; value?: unknown }[] } }[] } | null)?.nodes ?? [];
-    for (const n of nodes) {
-      if (n.type !== 'set_variable') continue;
-      const hit = (n.config?.assignments ?? []).find((a) => a.key === 'testimonials_text');
-      const v = typeof hit?.value === 'string' ? hit.value.trim() : '';
-      if (v && !/PASTE/i.test(v)) return v;
-    }
-  }
-  return null;
 }
 
 /**
@@ -55,12 +36,14 @@ export const TESTIMONIAL_VIDEOS: { name: string; mb: number; url: string }[] = [
 export const TESTIMONIAL_FIRST = 3;
 export const TESTIMONIAL_POOL = 4;
 
-/**
- * The first batch for a lead: 3 of the smallest 4 videos (no "part 2"), in an
- * order seeded by the lead (same as the journey's "Pick testimonial videos").
- */
-export function firstTestimonialVideos(key: string): { name: string; url: string }[] {
-  const pool = TESTIMONIAL_VIDEOS.filter((v) => !/part 2/i.test(v.name)).slice(0, TESTIMONIAL_POOL);
+/** Order for a lead (same as the journey's "Pick testimonial videos"): 3 of the
+ * smallest 4 (no "part 2") in a lead-seeded order, the 4th, then the rest by
+ * size with each "part 2" right after its "part 1". */
+export function testimonialOrder(key: string): { name: string; url: string }[] {
+  const isPart2 = (v: { name: string }) => /part 2/i.test(v.name);
+  const pool: typeof TESTIMONIAL_VIDEOS = [];
+  const rest: typeof TESTIMONIAL_VIDEOS = [];
+  for (const v of TESTIMONIAL_VIDEOS) (pool.length < TESTIMONIAL_POOL && !isPart2(v) ? pool : rest).push(v);
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619) >>> 0;
   for (let i = pool.length - 1; i > 0; i--) {
@@ -68,10 +51,44 @@ export function firstTestimonialVideos(key: string): { name: string; url: string
     const j = h % (i + 1);
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  return pool.slice(0, TESTIMONIAL_FIRST).map(({ name, url }) => ({ name, url }));
+  const tail = rest.filter((v) => !isPart2(v));
+  for (const v of rest.filter(isPart2)) {
+    const base = v.name.replace(/ \(part 2\)/i, '');
+    const at = tail.findIndex((k) => k.name.indexOf(base) === 0);
+    tail.splice(at < 0 ? tail.length : at + 1, 0, v);
+  }
+  return [...pool, ...tail].map(({ name, url }) => ({ name, url }));
 }
 
-/** The message sent for a testimonials request. */
-export function testimonialsMessage(text: string): string {
-  return text.includes('Results may vary') ? text : `${text}\n\n${RESULTS_DISCLAIMER}`;
+/** The first batch for a lead (same 3 the journey picks). */
+export function firstTestimonialVideos(key: string): { name: string; url: string }[] {
+  return testimonialOrder(key).slice(0, TESTIMONIAL_FIRST);
 }
+
+/** Caption on every testimonial video; also how already-sent videos are recognised. */
+export const testimonialCaption = (name: string) => `⭐ ${name}`;
+
+/**
+ * What to send next, given the captions of videos this lead already got:
+ * 3 the first time, then one at a time, never one they have seen.
+ * `more` alternates like the journey's button (Yes, show more / Show next video).
+ */
+export function nextTestimonialVideos(key: string, sentCaptions: string[]) {
+  const seen = new Set(sentCaptions.map((c) => c.replace(/^⭐\s*/, '').trim()));
+  const order = testimonialOrder(key);
+  const unseen = order.filter((v) => !seen.has(v.name));
+  const done = order.length - unseen.length;
+  const now = unseen.slice(0, done === 0 ? TESTIMONIAL_FIRST : 1);
+  return { now, left: unseen.length - now.length, more: (done + now.length) % 2 ? 'Yes, show more' : 'Show next video' };
+}
+
+/** "Yes, show more" / "Show next video" (the buttons) or typed "more videos" / "next video". */
+const MORE = /^\s*(yes[,!.]?\s*)?(show\s*(me\s*)?(more|next)(\s*(videos?|stor(y|ies)))?|next\s*(videos?|stor(y|ies))|more\s*(videos?|stor(y|ies)))\s*[.!😊🙏]*\s*$/iu;
+export function isMoreVideosRequest(text: string | null | undefined): boolean {
+  const t = (text ?? '').trim();
+  return t.length > 0 && t.length <= 40 && MORE.test(t);
+}
+
+export const TESTIMONIAL_MORE_TEXT = `Want to see more success stories? 😊\n\n${RESULTS_DISCLAIMER}`;
+export const testimonialDoneText = (name: string) =>
+  `That's all our stories for now, ${name} 😊\n\nReady to start your own journey?\n\n${RESULTS_DISCLAIMER}`;

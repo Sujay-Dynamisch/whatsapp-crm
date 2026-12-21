@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isTestimonialRequest, testimonialsMessage } from './testimonials';
+import { isMoreVideosRequest, isTestimonialRequest, nextTestimonialVideos, testimonialOrder } from './testimonials';
 
 describe('isTestimonialRequest', () => {
   it('recognises requests seen in real chats (typos included)', () => {
@@ -27,11 +27,14 @@ describe('isTestimonialRequest', () => {
   });
 });
 
-describe('testimonialsMessage', () => {
-  it('adds the disclaimer once', () => {
-    expect(testimonialsMessage('Stories').endsWith('_Results may vary from person to person._')).toBe(true);
-    const withIt = 'Stories\n\n_Results may vary from person to person._';
-    expect(testimonialsMessage(withIt)).toBe(withIt);
+describe('isMoreVideosRequest', () => {
+  it('the buttons and typed "more" are recognised', () => {
+    for (const t of ['Yes, show more', 'Show next video', 'show more', 'More videos', 'next video', 'Show me more stories'])
+      expect(isMoreVideosRequest(t), t).toBe(true);
+  });
+  it('other messages are not', () => {
+    for (const t of ['yes', 'Ready to Join', 'Talk to my team', 'show me the payment link', '', 'more info about fees'])
+      expect(isMoreVideosRequest(t), t).toBe(false);
   });
 });
 
@@ -44,5 +47,46 @@ describe('testimonial videos', () => {
       expect(firstTestimonialVideos(id).map((v) => v.url)).toEqual([out.v1, out.v2, out.v3]);
     }
     expect(TESTIMONIAL_VIDEOS.every((v) => v.mb < 16 && v.url.startsWith('https://'))).toBe(true);
+  });
+
+  it('the full order matches the journey (one at a time after the first 3)', async () => {
+    const { testimonialVideosCode } = await import('../../../scripts/swapnil/journey-graph');
+    for (const id of ['c1', 'c2', '2f0c1b9e-7a44-4d0e-9a51-2c6b8d0e1f23']) {
+      const out = new Function('$input', testimonialVideosCode)({ contact: { id }, nodes: {}, now: '2026-12-21T10:00:00Z' });
+      const urls = testimonialOrder(id).map((v) => v.url);
+      expect(urls).toHaveLength(7);
+      const names = testimonialOrder(id).map((v) => v.name);
+      expect(names.indexOf('Pawan Yadhav (part 2)')).toBe(names.indexOf('Pawan Yadhav (part 1)') + 1);
+      expect(urls.slice(0, 3)).toEqual([out.v1, out.v2, out.v3]);
+    }
+  });
+
+  it('webhook: 3 first, then one unseen at a time, then all done', () => {
+    const id = 'c1';
+    const sent: string[] = [];
+    const first = nextTestimonialVideos(id, sent);
+    expect(first.now).toHaveLength(3);
+    expect(first.left).toBe(4);
+    sent.push(...first.now.map((v) => `⭐ ${v.name}`));
+    const seen = new Set(first.now.map((v) => v.name));
+    let left = first.left;
+    while (left > 0) {
+      const n = nextTestimonialVideos(id, sent);
+      expect(n.now).toHaveLength(1);
+      expect(seen.has(n.now[0].name)).toBe(false);
+      seen.add(n.now[0].name);
+      sent.push(`⭐ ${n.now[0].name}`);
+      expect(n.left).toBe(left - 1);
+      left = n.left;
+    }
+    expect(seen.size).toBe(7);
+    expect(nextTestimonialVideos(id, sent)).toMatchObject({ now: [], left: 0 });
+  });
+
+  it('a lead who got videos from the journey only gets new ones', () => {
+    const first3 = testimonialOrder('c2').slice(0, 3).map((v) => `⭐ ${v.name}`);
+    const n = nextTestimonialVideos('c2', first3);
+    expect(n.now).toHaveLength(1);
+    expect(first3).not.toContain(`⭐ ${n.now[0].name}`);
   });
 });
