@@ -14,10 +14,10 @@
 //     out of night hours (9 PM–9 AM → 9 AM), and skipped when that would push
 //     it past the window (a window_open check guards the send too).
 //   * Nurture (Meta quality): Stages B–D send 3 templates at 11:00 AM,
-//     every 3rd day; Stage A (never replied) sends 2, a day after the
-//     check-in and 4 days later. Then CLOSED-LOST. A lead whose last 2
-//     marketing messages were refused or unread is closed early, and no one
-//     gets more than 1 marketing message per 48h. Meta retries of a failed
+//     every 3rd day; Stage A (never replied) re-sends the check-in once.
+//     Then CLOSED-LOST. A lead whose last 2 follow-ups were refused or
+//     unread is closed early, and there are at least 72h between any two
+//     follow-ups (check-in included). Meta retries of a failed
 //     nurture template stop at 9 PM that day.
 //   * Stage choice when a lead goes cold after the check-in:
 //       answered the menu (or a nurture) at some point   → C
@@ -35,7 +35,7 @@ export type TagIds = Record<(typeof TAGS)[number], string>;
 export const REGISTRATION_STATUS_TEMPLATE = 'sg_registration_status';
 export const PAYMENT_PENDING_TEMPLATE = 'sg_payment_pending';
 
-/** Follow-up templates the 48h cap and the engagement stop count: the Utility ones and, for leads mid-way, the old Marketing ones. */
+/** Follow-up templates the engagement stop counts (the 72h gap also counts the check-in): the Utility ones and, for leads mid-way, the old Marketing ones. */
 export const MARKETING_TEMPLATES = [
   REGISTRATION_STATUS_TEMPLATE,
   PAYMENT_PENDING_TEMPLATE,
@@ -46,6 +46,9 @@ export const MARKETING_TEMPLATES = [
   'sg_nurture_payment',
   'sg_webinar_reinvite',
 ];
+
+/** Minimum gap between follow-ups to one person: check-in, its re-send, and every nurture send. */
+export const FOLLOWUP_GAP_H = 72;
 
 /** Nurture sends go out at this IST hour. */
 export const NURTURE_HOUR = 11;
@@ -179,7 +182,8 @@ export const nurtureSlotCode = (stage: string, everyDays = 3, firstH = 0, spread
 const sent = Boolean(nodes['${stage}_send']);
 const lp = nodes['loop_${stage}'];
 const last = Boolean(lp && typeof lp.index === 'number' && typeof lp.total === 'number' && lp.index >= lp.total - 1);
-const from = NOW + (!sent ? ${firstH} * H : last ? 12 * H : ${(everyDays - 1) * 24 + 12} * H) + IST; // IST wall clock as plain ms
+// firstH has a 1h grace: ticks run seconds late, so "24h later" must still hit tomorrow's 11 AM.
+const from = NOW + (!sent ? ${Math.max(0, firstH - 1)} * H : last ? 12 * H : ${(everyDays - 1) * 24 + 12} * H) + IST; // IST wall clock as plain ms
 // Each lead gets a fixed minute in the ${spreadMin} minutes from 11:00 (spreads the database load).
 const key = String((contact && (contact.id || contact.phone)) || '');
 let hh = 0;
@@ -669,8 +673,9 @@ return { route: 'nurture' };`,
   // Meta quality rules for every nurture send (Marketing):
   //   * `${key}_engaged`: the last 2 marketing messages since the lead's
   //     last reply were refused or never read → stop and close the lead.
-  //   * `${key}_rested`: a marketing message reached them in the last 48h
-  //     → skip today's send (at most 1 per person per 48h).
+  //   * `${key}_rested`: a check-in or follow-up reached them in the last
+  //     72h → skip today's send (at least 72h between follow-ups). Stage A
+  //     (the check-in re-send) has this check too.
   // The checks run BEFORE the loop counts a send, so a skipped day (rested,
   // or no session scheduled yet) never uses up one of the stage's sends.
   const stage = (key: string, label: string, template: string, params: string[], onReply: string, pre?: string, sends = 3, everyDays = 3, firstH = 0, utility = false) => {
@@ -678,9 +683,9 @@ return { route: 'nurture' };`,
     add(`${key}_wait`, 'wait_for_reply', `Stage ${key.toUpperCase()}: wait for 11 AM (or a reply)`,
       { amount: 2, unit: 'days', until: `{{ nodes.${key}_slot.at }}` }, { replied: onReply, timeout: `${key}_final` });
     // A Utility stage skips the marketing checks (not counted by Meta's marketing cap).
-    add(`${key}_final`, 'condition', 'All sends done?', isYes(`{{ nodes.${key}_slot.final }}`), { yes: `loop_${key}`, no: utility ? (pre ?? `loop_${key}`) : `${key}_engaged` });
+    add(`${key}_final`, 'condition', 'All sends done?', isYes(`{{ nodes.${key}_slot.final }}`), { yes: `loop_${key}`, no: utility ? `${key}_rested` : `${key}_engaged` });
     if (!utility) add(`${key}_engaged`, 'condition', 'Still reading our messages?', { kind: 'marketing_engaged', templates: MARKETING_TEMPLATES, limit: 2 }, { yes: `${key}_rested`, no: 'tag_lost' });
-    if (!utility) add(`${key}_rested`, 'condition', 'No marketing in the last 48h?', { kind: 'marketing_rested', templates: MARKETING_TEMPLATES, hours: 48 }, { yes: pre ?? `loop_${key}`, no: `${key}_slot` });
+    add(`${key}_rested`, 'condition', `No follow-up in the last ${FOLLOWUP_GAP_H}h?`, { kind: 'marketing_rested', templates: [CHECKIN_TEMPLATE, ...MARKETING_TEMPLATES], hours: FOLLOWUP_GAP_H }, { yes: pre ?? `loop_${key}`, no: `${key}_slot` });
     // No session scheduled yet → skip today's nurture send (never advertise a session that doesn't exist).
     if (pre) {
       add(pre, 'code', 'Next webinar (IST)', { code: scheduleCode(true) }, { success: `${pre}_q` });
