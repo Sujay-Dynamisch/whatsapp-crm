@@ -3377,6 +3377,7 @@
     }
   },
   "FailedMessages": {
+    "loading": "Carregando…",
     "title": "Mensagens com falha",
     "subtitle": "Mensagens e templates que não chegaram — reenviar, agendar, enviar um texto personalizado ou dispensar.",
     "refresh": "Atualizar",
