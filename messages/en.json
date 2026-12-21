@@ -3377,6 +3377,7 @@
     }
   },
   "FailedMessages": {
+    "loading": "Loading…",
     "title": "Failed messages",
     "subtitle": "Messages and templates that didn't reach people — resend, schedule, send a custom text, or dismiss.",
     "refresh": "Refresh",
