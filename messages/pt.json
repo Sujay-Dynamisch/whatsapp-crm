@@ -4210,6 +4210,8 @@
     "balanceHeading": "Saldo em aberto da Meta",
     "balanceOff": "Sem acompanhamento. Informe o saldo que a Meta mostra para começar.",
     "balanceLine": "Cerca de {balance} de {limit}",
+    "balanceTax": "+ {tax} de imposto estimado (18% GST)",
+    "balanceUpdated": "Atualizado {when}",
     "balanceStale": "A Meta não retornou as últimas cobranças, então este valor pode estar desatualizado.",
     "balanceInput": "Saldo atual na Meta",
     "limitInput": "Limite de pagamento",
