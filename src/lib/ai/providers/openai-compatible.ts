@@ -3,6 +3,7 @@ import { MAX_OUTPUT_TOKENS } from '../defaults'
 import {
   mergeConsecutive,
   normalizeUsage,
+  parseRateLimit,
   providerHttpError,
   toNetworkError,
   type ProviderArgs,
@@ -167,6 +168,7 @@ export async function generateOpenAiCompatible(
     })
   }
 
+  const rateLimit = parseRateLimit(res.headers)
   return {
     text,
     usage: normalizeUsage({
@@ -174,5 +176,6 @@ export async function generateOpenAiCompatible(
       completion: data?.usage?.completion_tokens,
       total: data?.usage?.total_tokens,
     }),
+    ...(rateLimit ? { rateLimit } : {}),
   }
 }

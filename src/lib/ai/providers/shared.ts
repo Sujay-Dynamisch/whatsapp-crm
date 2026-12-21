@@ -1,4 +1,4 @@
-import { AiError, type AiUsage, type ChatMessage } from '../types'
+import { AiError, type AiUsage, type ChatMessage, type RateLimitInfo } from '../types'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('LibErrors')
@@ -106,12 +106,48 @@ export async function providerHttpError(
         ? t('ai.rateLimited', { provider })
         : t('ai.apiError', { provider, status: String(status) })
 
-  return new AiError(detail ? `${base}: ${detail}` : base, {
+  const err = new AiError(detail ? `${base}: ${detail}` : base, {
     code,
     // Surface an auth failure as 401 so the settings "Test key" button
     // can show "invalid key"; everything else is an upstream 502.
     status: code === 'invalid_key' ? 401 : 502,
   })
+  err.rateLimit = parseRateLimit(res.headers)
+  return err
+}
+
+/** "24h0m0s" / "2m59.5s" / "864ms" → milliseconds (null if unreadable). */
+export function parseResetDuration(raw: string | null): number | null {
+  if (!raw) return null
+  const re = /(\d+(?:\.\d+)?)(ms|h|m|s)/g
+  let ms = 0
+  let hit = false
+  for (let m = re.exec(raw); m; m = re.exec(raw)) {
+    hit = true
+    const n = Number(m[1])
+    ms += m[2] === 'h' ? n * 3_600_000 : m[2] === 'm' ? n * 60_000 : m[2] === 's' ? n * 1000 : n
+  }
+  return hit ? Math.round(ms) : null
+}
+
+/** The x-ratelimit-* headers (Groq / OpenAI style); null when none were sent. */
+export function parseRateLimit(headers: Headers | null | undefined, now: Date = new Date()): RateLimitInfo | null {
+  if (!headers || typeof headers.get !== 'function') return null
+  const num = (k: string) => {
+    const v = headers.get(k)
+    const n = v == null || v === '' ? NaN : Number(v)
+    return Number.isFinite(n) ? n : null
+  }
+  const info: RateLimitInfo = {
+    limitRequests: num('x-ratelimit-limit-requests'),
+    remainingRequests: num('x-ratelimit-remaining-requests'),
+    resetRequestsAt: null,
+    limitTokens: num('x-ratelimit-limit-tokens'),
+    remainingTokens: num('x-ratelimit-remaining-tokens'),
+  }
+  const resetMs = parseResetDuration(headers.get('x-ratelimit-reset-requests'))
+  if (resetMs != null) info.resetRequestsAt = new Date(now.getTime() + resetMs).toISOString()
+  return info.limitRequests == null && info.remainingRequests == null && info.limitTokens == null ? null : info
 }
 
 /**
