@@ -94,3 +94,40 @@ export async function describeRecentImages(db: SupabaseClient, config: AiConfig,
     console.warn('[ai vision] describe failed:', err instanceof Error ? err.message : err)
   }
 }
+
+/**
+ * Read a file an admin uploaded in the AI Assistant (image or PDF, as a
+ * data: URL) with the account's OpenAI model and return its text / a
+ * description. No OpenAI key / failure → null. Never throws.
+ */
+export async function readUploadedFile(config: AiConfig, kind: 'image' | 'pdf', dataUrl: string, filename: string): Promise<string | null> {
+  const key = openAiKey(config)
+  if (!key) return null
+  const part =
+    kind === 'image'
+      ? { type: 'image_url', image_url: { url: dataUrl } }
+      : { type: 'file', file: { filename, file_data: dataUrl } }
+  const ask =
+    kind === 'image'
+      ? 'Describe this image for someone who cannot see it. Copy out any text, numbers and tables you can read exactly. Never invent details.'
+      : 'Copy out the text of this document as plain text (keep tables as rows). If it is long, keep the most important parts. Never invent details.'
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: key.model,
+        messages: [{ role: 'user', content: [{ type: 'text', text: ask }, part] }],
+        max_completion_tokens: 2000,
+      }),
+      signal: AbortSignal.timeout(45_000),
+    })
+    if (!res.ok) return null
+    const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[] } | null
+    const text = data?.choices?.[0]?.message?.content?.trim()
+    return text ? text.slice(0, 12_000) : null
+  } catch (err) {
+    console.warn('[ai vision] upload read failed:', err instanceof Error ? err.message : err)
+    return null
+  }
+}
