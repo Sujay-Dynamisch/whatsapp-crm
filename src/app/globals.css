@@ -94,92 +94,96 @@
 :root,
 html[data-mode="dark"] {
   color-scheme: dark;
-  --scrollbar-thumb: oklch(0.38 0.01 260 / 0.7);
-  --scrollbar-thumb-hover: oklch(0.55 0.01 260 / 0.9);
+  /* Premium dark: deep ink-blue neutrals with clear layer steps. */
+  --scrollbar-thumb: oklch(0.4 0.02 268 / 0.7);
+  --scrollbar-thumb-hover: oklch(0.56 0.02 268 / 0.9);
   --scrollbar-track: transparent;
-  --background: oklch(0.13 0.01 260);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.18 0.01 260);
-  --card-2: oklch(0.205 0.01 260);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.18 0.01 260);
-  --popover-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.22 0.01 260);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.22 0.01 260);
-  --muted-foreground: oklch(0.65 0.01 260);
-  --accent: oklch(0.22 0.01 260);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.28 0.01 260);
-  --input: oklch(0.28 0.01 260);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --background: oklch(0.145 0.016 268);
+  --foreground: oklch(0.975 0.004 268);
+  --card: oklch(0.188 0.018 268);
+  --card-2: oklch(0.215 0.02 268);
+  --card-foreground: oklch(0.975 0.004 268);
+  --popover: oklch(0.2 0.02 268);
+  --popover-foreground: oklch(0.975 0.004 268);
+  --secondary: oklch(0.24 0.02 268);
+  --secondary-foreground: oklch(0.975 0.004 268);
+  --muted: oklch(0.24 0.02 268);
+  --muted-foreground: oklch(0.72 0.02 268);
+  --accent: oklch(0.255 0.024 268);
+  --accent-foreground: oklch(0.975 0.004 268);
+  --destructive: oklch(0.64 0.21 25);
+  --border: oklch(0.3 0.022 268);
+  --input: oklch(0.32 0.022 268);
+  /* Categorical chart colours (chart-1 = the accent). */
+  --chart-2: oklch(0.74 0.14 200);
+  --chart-3: oklch(0.8 0.15 80);
+  --chart-4: oklch(0.7 0.19 350);
+  --chart-5: oklch(0.74 0.16 150);
   --radius: 0.625rem;
-  --sidebar: oklch(0.16 0.01 260);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.22 0.01 260);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.28 0.01 260);
-  --status-good: #0ca30c;
-  --status-warning: #fab219;
-  --status-serious: #ec835a;
-  --status-critical: #e05252;
+  --sidebar: oklch(0.165 0.018 268);
+  --sidebar-foreground: oklch(0.95 0.006 268);
+  --sidebar-accent: oklch(0.24 0.022 268);
+  --sidebar-accent-foreground: oklch(0.975 0.004 268);
+  --sidebar-border: oklch(0.28 0.02 268);
+  --status-good: #22c55e;
+  --status-warning: #fbbf24;
+  --status-serious: #fb923c;
+  --status-critical: #f87171;
 }
 
 html[data-mode="light"] {
   color-scheme: light;
-  --scrollbar-thumb: oklch(0.78 0.01 260 / 0.7);
-  --scrollbar-thumb-hover: oklch(0.6 0.01 260 / 0.9);
+  /* Premium light: soft cool canvas, crisp white cards, high-contrast text. */
+  --scrollbar-thumb: oklch(0.8 0.012 268 / 0.8);
+  --scrollbar-thumb-hover: oklch(0.62 0.015 268 / 0.9);
   --scrollbar-track: transparent;
-  --background: oklch(0.99 0.002 260);
-  --foreground: oklch(0.21 0.01 260);
+  --background: oklch(0.982 0.005 268);
+  --foreground: oklch(0.2 0.025 268);
   --card: oklch(1 0 0);
-  --card-2: oklch(0.985 0.002 260);
-  --card-foreground: oklch(0.21 0.01 260);
+  --card-2: oklch(0.975 0.006 268);
+  --card-foreground: oklch(0.2 0.025 268);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.01 260);
-  --secondary: oklch(0.967 0.003 260);
-  --secondary-foreground: oklch(0.25 0.01 260);
-  --muted: oklch(0.967 0.003 260);
-  --muted-foreground: oklch(0.52 0.015 260);
-  --accent: oklch(0.96 0.004 260);
-  --accent-foreground: oklch(0.25 0.01 260);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0.004 260);
-  --input: oklch(0.922 0.004 260);
-  --chart-2: oklch(0.6 0.1 260);
-  --chart-3: oklch(0.7 0.06 260);
-  --chart-4: oklch(0.8 0.04 260);
-  --chart-5: oklch(0.87 0.03 260);
+  --popover-foreground: oklch(0.2 0.025 268);
+  --secondary: oklch(0.955 0.008 268);
+  --secondary-foreground: oklch(0.24 0.025 268);
+  --muted: oklch(0.955 0.008 268);
+  /* ≥ 6:1 on white — readable secondary text. */
+  --muted-foreground: oklch(0.46 0.022 268);
+  --accent: oklch(0.945 0.012 268);
+  --accent-foreground: oklch(0.24 0.025 268);
+  --destructive: oklch(0.55 0.22 25);
+  --border: oklch(0.905 0.01 268);
+  --input: oklch(0.88 0.012 268);
+  --chart-2: oklch(0.6 0.13 210);
+  --chart-3: oklch(0.72 0.16 70);
+  --chart-4: oklch(0.6 0.2 350);
+  --chart-5: oklch(0.6 0.15 150);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0.002 260);
-  --sidebar-foreground: oklch(0.21 0.01 260);
-  --sidebar-accent: oklch(0.96 0.004 260);
-  --sidebar-accent-foreground: oklch(0.25 0.01 260);
-  --sidebar-border: oklch(0.922 0.004 260);
-  --status-good: #0b7f0b;
-  --status-warning: #946100;
-  --status-serious: #c2532a;
-  --status-critical: #c43232;
+  --sidebar: oklch(0.975 0.007 268);
+  --sidebar-foreground: oklch(0.24 0.025 268);
+  --sidebar-accent: oklch(0.94 0.012 268);
+  --sidebar-accent-foreground: oklch(0.2 0.025 268);
+  --sidebar-border: oklch(0.91 0.01 268);
+  --status-good: #15803d;
+  --status-warning: #a16207;
+  --status-serious: #c2410c;
+  --status-critical: #b91c1c;
 }
 
 /* ---- ACCENT: primary color ---- */
 
 :root,
 html[data-theme="violet"] {
-  --primary: oklch(0.526 0.247 293);
-  --primary-foreground: oklch(0.985 0 0);
-  --primary-hover: oklch(0.6 0.22 293);
-  --primary-soft: oklch(0.526 0.247 293 / 0.12);
-  --primary-soft-2: oklch(0.526 0.247 293 / 0.2);
-  --ring: oklch(0.526 0.247 293);
-  --chart-1: oklch(0.526 0.247 293);
-  --sidebar-primary: oklch(0.526 0.247 293);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-ring: oklch(0.526 0.247 293);
+  --primary: oklch(0.56 0.24 285);
+  --primary-foreground: oklch(0.99 0 0);
+  --primary-hover: oklch(0.62 0.22 285);
+  --primary-soft: oklch(0.56 0.24 285 / 0.13);
+  --primary-soft-2: oklch(0.56 0.24 285 / 0.22);
+  --ring: oklch(0.56 0.24 285);
+  --chart-1: oklch(0.6 0.22 285);
+  --sidebar-primary: oklch(0.56 0.24 285);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-ring: oklch(0.56 0.24 285);
 }
 
 html[data-theme="emerald"] {
@@ -237,6 +241,84 @@ html[data-theme="rose"] {
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-ring: oklch(0.645 0.22 16);
 }
+
+html[data-theme="ocean"] {
+  --primary: oklch(0.6 0.13 215);
+  --primary-foreground: oklch(0.99 0 0);
+  --primary-hover: oklch(0.66 0.12 215);
+  --primary-soft: oklch(0.6 0.13 215 / 0.13);
+  --primary-soft-2: oklch(0.6 0.13 215 / 0.22);
+  --ring: oklch(0.6 0.13 215);
+  --chart-1: oklch(0.62 0.13 215);
+  --chart-2: oklch(0.72 0.14 170);
+  --sidebar-primary: oklch(0.6 0.13 215);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-ring: oklch(0.6 0.13 215);
+}
+
+html[data-theme="plum"] {
+  --primary: oklch(0.56 0.22 330);
+  --primary-foreground: oklch(0.99 0 0);
+  --primary-hover: oklch(0.62 0.2 330);
+  --primary-soft: oklch(0.56 0.22 330 / 0.13);
+  --primary-soft-2: oklch(0.56 0.22 330 / 0.22);
+  --ring: oklch(0.56 0.22 330);
+  --chart-1: oklch(0.6 0.21 330);
+  --chart-2: oklch(0.66 0.17 290);
+  --sidebar-primary: oklch(0.56 0.22 330);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-ring: oklch(0.56 0.22 330);
+}
+
+/* ---- LIGHT MODE: keep accent text readable on white ----
+ * Bright accents (amber, emerald, ocean) are too pale as text on a white
+ * card; in light mode use a deeper shade of the same hue. */
+html[data-mode="light"][data-theme="amber"] {
+  --primary: oklch(0.64 0.16 58);
+  --primary-hover: oklch(0.6 0.16 58);
+  --ring: oklch(0.64 0.16 58);
+  --sidebar-primary: oklch(0.64 0.16 58);
+  --sidebar-ring: oklch(0.64 0.16 58);
+}
+html[data-mode="light"][data-theme="emerald"] {
+  --primary: oklch(0.55 0.15 162);
+  --primary-foreground: oklch(0.99 0 0);
+  --primary-hover: oklch(0.5 0.14 162);
+  --ring: oklch(0.55 0.15 162);
+  --sidebar-primary: oklch(0.55 0.15 162);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-ring: oklch(0.55 0.15 162);
+}
+html[data-mode="light"][data-theme="ocean"] {
+  --primary: oklch(0.53 0.12 220);
+  --primary-hover: oklch(0.48 0.12 220);
+  --ring: oklch(0.53 0.12 220);
+  --sidebar-primary: oklch(0.53 0.12 220);
+  --sidebar-ring: oklch(0.53 0.12 220);
+}
+
+/* Many screens use pale status text (text-emerald-400, text-red-300 …)
+ * picked for the dark theme; on a light background it is hard to read.
+ * Inside the app, light mode swaps them for the deep shade of the same
+ * colour. `dark:` variants and other classes are untouched. Unlayered so
+ * it wins over the utilities. */
+html[data-mode="light"] .app-shell :is(.text-red-200, .text-red-300, .text-red-400) { color: var(--color-red-700); }
+html[data-mode="light"] .app-shell :is(.text-rose-200, .text-rose-300, .text-rose-400) { color: var(--color-rose-700); }
+html[data-mode="light"] .app-shell :is(.text-orange-200, .text-orange-300, .text-orange-400) { color: var(--color-orange-700); }
+html[data-mode="light"] .app-shell :is(.text-amber-200, .text-amber-300, .text-amber-400) { color: var(--color-amber-700); }
+html[data-mode="light"] .app-shell :is(.text-yellow-200, .text-yellow-300, .text-yellow-400) { color: var(--color-yellow-700); }
+html[data-mode="light"] .app-shell :is(.text-lime-200, .text-lime-300, .text-lime-400) { color: var(--color-lime-700); }
+html[data-mode="light"] .app-shell :is(.text-green-200, .text-green-300, .text-green-400) { color: var(--color-green-700); }
+html[data-mode="light"] .app-shell :is(.text-emerald-200, .text-emerald-300, .text-emerald-400) { color: var(--color-emerald-700); }
+html[data-mode="light"] .app-shell :is(.text-teal-200, .text-teal-300, .text-teal-400) { color: var(--color-teal-700); }
+html[data-mode="light"] .app-shell :is(.text-cyan-200, .text-cyan-300, .text-cyan-400) { color: var(--color-cyan-700); }
+html[data-mode="light"] .app-shell :is(.text-sky-200, .text-sky-300, .text-sky-400) { color: var(--color-sky-700); }
+html[data-mode="light"] .app-shell :is(.text-blue-200, .text-blue-300, .text-blue-400) { color: var(--color-blue-700); }
+html[data-mode="light"] .app-shell :is(.text-indigo-200, .text-indigo-300, .text-indigo-400) { color: var(--color-indigo-700); }
+html[data-mode="light"] .app-shell :is(.text-violet-200, .text-violet-300, .text-violet-400) { color: var(--color-violet-700); }
+html[data-mode="light"] .app-shell :is(.text-purple-200, .text-purple-300, .text-purple-400) { color: var(--color-purple-700); }
+html[data-mode="light"] .app-shell :is(.text-fuchsia-200, .text-fuchsia-300, .text-fuchsia-400) { color: var(--color-fuchsia-700); }
+html[data-mode="light"] .app-shell :is(.text-pink-200, .text-pink-300, .text-pink-400) { color: var(--color-pink-700); }
 
 @layer base {
   * {
