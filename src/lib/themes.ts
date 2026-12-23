@@ -19,6 +19,8 @@ export const THEME_IDS = [
   "cobalt",
   "amber",
   "rose",
+  "ocean",
+  "plum",
 ] as const;
 
 export type ThemeId = (typeof THEME_IDS)[number];
@@ -71,7 +73,7 @@ export const THEMES: ReadonlyArray<ThemeMeta> = [
     id: "violet",
     name: "Violet",
     tagline: "The default — confident, slightly playful.",
-    swatch: "oklch(0.526 0.247 293)",
+    swatch: "oklch(0.56 0.24 285)",
   },
   {
     id: "emerald",
@@ -96,6 +98,18 @@ export const THEMES: ReadonlyArray<ThemeMeta> = [
     name: "Rose",
     tagline: "Bold and modern — D2C, creator-economy, lifestyle.",
     swatch: "oklch(0.645 0.22 16)",
+  },
+  {
+    id: "ocean",
+    name: "Ocean",
+    tagline: "Calm teal-blue — clean, trustworthy, premium.",
+    swatch: "oklch(0.6 0.13 215)",
+  },
+  {
+    id: "plum",
+    name: "Plum",
+    tagline: "Rich magenta — luxe, confident, stands out.",
+    swatch: "oklch(0.56 0.22 330)",
   },
 ];
 
