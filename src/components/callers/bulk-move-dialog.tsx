@@ -24,7 +24,6 @@ export interface BulkCaller {
 }
 
 type Status = 'new' | 'called' | 'no_answer';
-type ToKind = 'round_robin' | 'caller' | 'chosen' | 'unassigned';
 
 const STATUS_LABEL: Record<Status, string> = { new: 'Not called yet', called: 'Spoke to them', no_answer: "Didn't pick up" };
 const UNASSIGNED = 'unassigned';
@@ -129,8 +128,7 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
   const [limit, setLimit] = useState('');
   const [order, setOrder] = useState<'oldest' | 'newest'>('oldest');
   // 3. Where
-  const [toKind, setToKind] = useState<ToKind>('round_robin');
-  const [toCaller, setToCaller] = useState('');
+  const [toUnassigned, setToUnassigned] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
   // 4. Options
   const [markPriority, setMarkPriority] = useState(false);
@@ -145,8 +143,9 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
   const targets = callers.filter((c) => c.active && !from.includes(c.id));
   const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
 
-  const to: string | string[] | null =
-    toKind === 'round_robin' ? 'round_robin' : toKind === 'unassigned' ? UNASSIGNED : toKind === 'caller' ? toCaller || null : chosen.length ? chosen : null;
+  // Picked automatically from the chips: none = share with everyone, one = that caller, several = share between them.
+  const picked = useMemo(() => chosen.filter((id) => callers.some((c) => c.id === id && c.active && !from.includes(id))), [chosen, callers, from]);
+  const to: string | string[] | null = toUnassigned ? UNASSIGNED : picked.length === 0 ? 'round_robin' : picked.length === 1 ? picked[0] : picked;
 
   const body = useMemo(
     () => ({
@@ -217,8 +216,7 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
     setExcludeClosed(true);
     setLimit('');
     setOrder('oldest');
-    setToKind('round_robin');
-    setToCaller('');
+    setToUnassigned(false);
     setChosen([]);
     setMarkPriority(false);
     setResetToNew(false);
@@ -344,49 +342,41 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
               </div>
             </Section>
 
-            <Section step={5} icon={Sparkles} title="Move them to">
-              <div className="grid gap-2 sm:grid-cols-2">
-                {(
-                  [
-                    ['round_robin', 'Share evenly', 'Across every active caller taking leads'],
-                    ['chosen', 'Share among chosen', 'Only the callers you pick, in turn'],
-                    ['caller', 'One caller', 'Give all of them to one person'],
-                    ['unassigned', 'Admin Unassigned', 'Park them for an admin to hand out'],
-                  ] as [ToKind, string, string][]
-                ).map(([k, title, hint]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setToKind(k)}
-                    className={cn(
-                      'rounded-xl border p-3 text-left transition-all',
-                      toKind === k ? 'border-primary/50 bg-primary/5 shadow-sm ring-1 ring-primary/20' : 'border-border hover:border-foreground/20',
-                    )}
+            <Section step={5} icon={Sparkles} title="Move them to" hint="Tap one or more callers. Pick none to share with everyone.">
+              <div className="flex flex-wrap gap-2">
+                {targets.length === 0 && <p className="text-xs text-muted-foreground">No other active caller.</p>}
+                {targets.map((c) => (
+                  <Chip
+                    key={c.id}
+                    on={!toUnassigned && picked.includes(c.id)}
+                    onClick={() => {
+                      setToUnassigned(false);
+                      setChosen(toggle(picked, c.id));
+                    }}
                   >
-                    <span className="flex items-center justify-between text-sm font-medium text-foreground">
-                      {title}
-                      <span className={cn('size-3.5 rounded-full border', toKind === k ? 'border-4 border-primary' : 'border-muted-foreground/40')} />
-                    </span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>
-                  </button>
+                    {c.name}
+                  </Chip>
                 ))}
+                <Chip
+                  on={toUnassigned}
+                  onClick={() => {
+                    setToUnassigned(!toUnassigned);
+                    setChosen([]);
+                  }}
+                >
+                  Admin Unassigned
+                </Chip>
               </div>
-              {(toKind === 'caller' || toKind === 'chosen') && (
-                <div className="flex flex-wrap gap-2">
-                  {targets.length === 0 && <p className="text-xs text-muted-foreground">No other active caller.</p>}
-                  {targets.map((c) =>
-                    toKind === 'caller' ? (
-                      <Chip key={c.id} on={toCaller === c.id} onClick={() => setToCaller(c.id)}>
-                        {c.name}
-                      </Chip>
-                    ) : (
-                      <Chip key={c.id} on={chosen.includes(c.id)} onClick={() => setChosen(toggle(chosen, c.id))}>
-                        {c.name}
-                      </Chip>
-                    ),
-                  )}
-                </div>
-              )}
+              <p className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-3 py-2 text-xs text-foreground">
+                <ArrowRight className="size-3.5 shrink-0 text-primary" />
+                {toUnassigned
+                  ? 'They go to Admin Unassigned for an admin to hand out.'
+                  : picked.length === 0
+                    ? 'Shared evenly with every caller taking leads.'
+                    : picked.length === 1
+                      ? `All go to ${nameOf.get(picked[0]) ?? 'this caller'}.`
+                      : `Shared in turn between ${picked.map((id) => nameOf.get(id) ?? 'Caller').join(', ')}.`}
+              </p>
             </Section>
 
             <Section step={6} icon={Settings2} title="Options">
