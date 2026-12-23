@@ -1,14 +1,20 @@
 'use client';
 
-// Move all open leads at once (e.g. a caller resigned): from one caller
-// or Admin Unassigned → one caller, shared evenly, or Admin Unassigned.
+// Callers → Move leads: pick whose leads, filter them (call status,
+// priority, dates, "didn't pick up N+ times", skip paid / closed, limit),
+// choose where they go and a few options. A live preview shows exactly how
+// many leads move and where before anything changes.
+// Server: POST /api/callers/reassign-bulk (src/lib/callers/bulk-move.ts).
 
-import { useState } from 'react';
-import { ArrowRightLeft, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRightLeft, CalendarRange, Check, Filter, Loader2, Settings2, Sparkles, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 
 export interface BulkCaller {
   id: string;
@@ -17,39 +23,216 @@ export interface BulkCaller {
   active: boolean;
 }
 
-const SELECT =
-  'flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50';
+type Status = 'new' | 'called' | 'no_answer';
+type ToKind = 'round_robin' | 'caller' | 'chosen' | 'unassigned';
 
-export function BulkMoveDialog({
-  callers,
-  unassigned,
-  onDone,
-}: {
-  callers: BulkCaller[];
-  unassigned: number;
-  onDone: () => void;
-}) {
+const STATUS_LABEL: Record<Status, string> = { new: 'Not called yet', called: 'Spoke to them', no_answer: "Didn't pick up" };
+const UNASSIGNED = 'unassigned';
+
+interface Preview {
+  count: number;
+  total: number;
+  byStatus: Record<string, number>;
+  priority: number;
+  perTarget: Record<string, number>;
+}
+
+/** yyyy-mm-dd (local) → ISO start of that day / of the next day. */
+const dayStart = (d: string) => (d ? new Date(`${d}T00:00:00`).toISOString() : null);
+const dayAfter = (d: string) => (d ? new Date(new Date(`${d}T00:00:00`).getTime() + 86_400_000).toISOString() : null);
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all',
+        on
+          ? 'border-primary/40 bg-primary/10 text-primary shadow-sm ring-1 ring-primary/20'
+          : 'border-border bg-background text-muted-foreground hover:border-foreground/20 hover:text-foreground',
+      )}
+    >
+      {on && <Check className="size-3" />}
+      {children}
+    </button>
+  );
+}
+
+function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onChange(o.value)}
+          className={cn(
+            'rounded-md px-3 py-1 text-xs font-medium transition-all',
+            value === o.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Section({ step, icon: Icon, title, hint, children }: { step: number; icon: typeof Users; title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-border/70 bg-card/50 p-4">
+      <div className="mb-3 flex items-start gap-3">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary/20 to-primary/5 text-primary ring-1 ring-primary/20">
+          <Icon className="size-3.5" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">
+            <span className="mr-1.5 text-muted-foreground">{step}.</span>
+            {title}
+          </p>
+          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        </div>
+      </div>
+      <div className="space-y-3">{children}</div>
+    </section>
+  );
+}
+
+function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-start justify-between gap-4 rounded-lg px-1 py-1.5">
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-foreground">{label}</span>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
+      </span>
+      <Switch checked={checked} onCheckedChange={(v: boolean) => onChange(v)} />
+    </label>
+  );
+}
+
+export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkCaller[]; unassigned: number; onDone: () => void }) {
   const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('round_robin');
   const [busy, setBusy] = useState(false);
 
-  const count = from === 'unassigned' ? unassigned : (callers.find((c) => c.id === from)?.leads ?? 0);
-  const activeTargets = callers.filter((c) => c.active && c.id !== from);
+  // 1. Whose leads
+  const [from, setFrom] = useState<string[]>([]);
+  // 2. Which leads
+  const [statuses, setStatuses] = useState<Status[]>([]);
+  const [priority, setPriority] = useState<'any' | 'high' | 'normal'>('any');
+  const [dateField, setDateField] = useState<'requested' | 'handled'>('requested');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [minNoAnswer, setMinNoAnswer] = useState('');
+  const [excludeClosed, setExcludeClosed] = useState(true);
+  const [limit, setLimit] = useState('');
+  const [order, setOrder] = useState<'oldest' | 'newest'>('oldest');
+  // 3. Where
+  const [toKind, setToKind] = useState<ToKind>('round_robin');
+  const [toCaller, setToCaller] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
+  // 4. Options
+  const [markPriority, setMarkPriority] = useState(false);
+  const [resetToNew, setResetToNew] = useState(false);
+  const [notify, setNotify] = useState(true);
+
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+
+  const nameOf = useMemo(() => new Map(callers.map((c) => [c.id, c.name])), [callers]);
+  const targets = callers.filter((c) => c.active && !from.includes(c.id));
+  const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
+
+  const to: string | string[] | null =
+    toKind === 'round_robin' ? 'round_robin' : toKind === 'unassigned' ? UNASSIGNED : toKind === 'caller' ? toCaller || null : chosen.length ? chosen : null;
+
+  const body = useMemo(
+    () => ({
+      from,
+      to,
+      statuses,
+      priority,
+      dateField,
+      dateFrom: dayStart(dateFrom),
+      dateTo: dayAfter(dateTo),
+      minNoAnswer: Number(minNoAnswer) || 0,
+      excludeClosed,
+      limit: Number(limit) || 0,
+      order,
+      markPriority,
+      resetToNew,
+      notify,
+    }),
+    [from, to, statuses, priority, dateField, dateFrom, dateTo, minNoAnswer, excludeClosed, limit, order, markPriority, resetToNew, notify],
+  );
+  const ready = from.length > 0 && to !== null;
+
+  // Live preview (debounced): nothing changes, it only counts.
+  useEffect(() => {
+    if (!open || !ready) {
+      setPreview(null);
+      setPreviewError(null);
+      return;
+    }
+    let live = true;
+    setPreviewing(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/callers/reassign-bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...body, preview: true }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!live) return;
+        if (!res.ok) {
+          setPreview(null);
+          setPreviewError(d.error || 'Could not count the leads');
+        } else {
+          setPreview(d as Preview);
+          setPreviewError(null);
+        }
+      } catch {
+        if (live) setPreviewError('Could not count the leads');
+      } finally {
+        if (live) setPreviewing(false);
+      }
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [open, ready, body]);
+
+  const reset = () => {
+    setFrom([]);
+    setStatuses([]);
+    setPriority('any');
+    setDateField('requested');
+    setDateFrom('');
+    setDateTo('');
+    setMinNoAnswer('');
+    setExcludeClosed(true);
+    setLimit('');
+    setOrder('oldest');
+    setToKind('round_robin');
+    setToCaller('');
+    setChosen([]);
+    setMarkPriority(false);
+    setResetToNew(false);
+    setNotify(true);
+  };
 
   const move = async () => {
     setBusy(true);
     try {
-      const res = await fetch('/api/callers/reassign-bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from, to }),
-      });
+      const res = await fetch('/api/callers/reassign-bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || 'Could not move the leads');
       toast.success(`Moved ${d.moved} lead${d.moved === 1 ? '' : 's'}`);
       setOpen(false);
-      setFrom('');
+      reset();
       onDone();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not move the leads');
@@ -58,60 +241,233 @@ export function BulkMoveDialog({
     }
   };
 
+  const count = preview?.count ?? 0;
+  const targetLabel = (k: string) => (k === UNASSIGNED ? 'Admin Unassigned' : (nameOf.get(k) ?? 'Caller'));
+
   return (
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
         <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5" />
-        Bulk move leads
+        Move leads
       </Button>
       <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Move leads in bulk</DialogTitle>
-            <DialogDescription>
-              Move every open lead (with its callbacks) at once — e.g. when a caller leaves. Each new owner gets one notification.
-            </DialogDescription>
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
+          <DialogHeader className="border-b border-border/70 bg-gradient-to-br from-primary/10 via-background to-background px-6 py-5">
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/20">
+                <ArrowRightLeft className="size-5" />
+              </span>
+              <div>
+                <DialogTitle className="text-lg">Move leads between callers</DialogTitle>
+                <DialogDescription>Pick exactly which leads to move — by call status, priority and dates — and where they go.</DialogDescription>
+              </div>
+            </div>
           </DialogHeader>
-          <div className="space-y-3">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-muted-foreground">Move all leads of</span>
-              <select className={SELECT} value={from} disabled={busy} onChange={(e) => setFrom(e.target.value)}>
-                <option value="">Choose…</option>
-                <option value="unassigned">Admin Unassigned ({unassigned})</option>
+
+          <div className="max-h-[calc(100dvh-16rem)] space-y-4 overflow-y-auto px-6 py-5">
+            <Section step={1} icon={Users} title="Whose leads" hint="Choose one or more callers.">
+              <div className="flex flex-wrap gap-2">
                 {callers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.leads}){c.active ? '' : ' · inactive'}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-muted-foreground">To</span>
-              <select className={SELECT} value={to} disabled={busy || !from} onChange={(e) => setTo(e.target.value)}>
-                <option value="round_robin">Share evenly across active callers</option>
-                {activeTargets.map((c) => (
-                  <option key={c.id} value={c.id}>
+                  <Chip key={c.id} on={from.includes(c.id)} onClick={() => setFrom(toggle(from, c.id))}>
                     {c.name}
-                  </option>
+                    <span className="rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">{c.leads}</span>
+                    {!c.active && <span className="text-[10px] text-amber-600">inactive</span>}
+                  </Chip>
                 ))}
-                {from !== 'unassigned' && <option value="unassigned">Admin Unassigned</option>}
-              </select>
-            </label>
-            {from && (
-              <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-                {count === 0 ? 'Nothing to move.' : `${count} lead${count === 1 ? '' : 's'} will be moved.`}
-              </p>
-            )}
+                <Chip on={from.includes(UNASSIGNED)} onClick={() => setFrom(toggle(from, UNASSIGNED))}>
+                  Admin Unassigned
+                  <span className="rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">{unassigned}</span>
+                </Chip>
+              </div>
+            </Section>
+
+            <Section step={2} icon={Filter} title="Which leads" hint="Leave everything empty to move all their open leads.">
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">Call status</p>
+                <div className="flex flex-wrap gap-2">
+                  {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
+                    <Chip key={s} on={statuses.includes(s)} onClick={() => setStatuses(toggle(statuses, s))}>
+                      {STATUS_LABEL[s]}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Priority</p>
+                  <Segmented
+                    value={priority}
+                    onChange={setPriority}
+                    options={[
+                      { value: 'any', label: 'Any' },
+                      { value: 'high', label: 'Priority' },
+                      { value: 'normal', label: 'Normal' },
+                    ]}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Didn&apos;t pick up at least</p>
+                  <div className="flex items-center gap-2">
+                    <Input type="number" min={0} max={50} placeholder="0" value={minNoAnswer} onChange={(e) => setMinNoAnswer(e.target.value)} className="h-8 w-20" />
+                    <span className="text-xs text-muted-foreground">times</span>
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <CalendarRange className="size-3.5" /> Dates
+                  </p>
+                  <Segmented
+                    value={dateField}
+                    onChange={setDateField}
+                    options={[
+                      { value: 'requested', label: 'Lead came in' },
+                      { value: 'handled', label: 'Last call marked' },
+                    ]}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-8 w-40" aria-label="From date" />
+                  <span className="text-xs text-muted-foreground">to</span>
+                  <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-8 w-40" aria-label="To date" />
+                  {(dateFrom || dateTo) && (
+                    <button
+                      type="button"
+                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      onClick={() => {
+                        setDateFrom('');
+                        setDateTo('');
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Move at most</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input type="number" min={0} max={2000} placeholder="All" value={limit} onChange={(e) => setLimit(e.target.value)} className="h-8 w-24" />
+                    <Segmented
+                      value={order}
+                      onChange={setOrder}
+                      options={[
+                        { value: 'oldest', label: 'Oldest first' },
+                        { value: 'newest', label: 'Newest first' },
+                      ]}
+                    />
+                  </div>
+                </div>
+                <Toggle label="Skip paid & closed leads" hint="Customers, unsubscribed and closed leads stay where they are." checked={excludeClosed} onChange={setExcludeClosed} />
+              </div>
+            </Section>
+
+            <Section step={3} icon={Sparkles} title="Move them to">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    ['round_robin', 'Share evenly', 'Across every active caller taking leads'],
+                    ['chosen', 'Share among chosen', 'Only the callers you pick, in turn'],
+                    ['caller', 'One caller', 'Give all of them to one person'],
+                    ['unassigned', 'Admin Unassigned', 'Park them for an admin to hand out'],
+                  ] as [ToKind, string, string][]
+                ).map(([k, title, hint]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setToKind(k)}
+                    className={cn(
+                      'rounded-xl border p-3 text-left transition-all',
+                      toKind === k ? 'border-primary/50 bg-primary/5 shadow-sm ring-1 ring-primary/20' : 'border-border hover:border-foreground/20',
+                    )}
+                  >
+                    <span className="flex items-center justify-between text-sm font-medium text-foreground">
+                      {title}
+                      <span className={cn('size-3.5 rounded-full border', toKind === k ? 'border-4 border-primary' : 'border-muted-foreground/40')} />
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>
+                  </button>
+                ))}
+              </div>
+              {(toKind === 'caller' || toKind === 'chosen') && (
+                <div className="flex flex-wrap gap-2">
+                  {targets.length === 0 && <p className="text-xs text-muted-foreground">No other active caller.</p>}
+                  {targets.map((c) =>
+                    toKind === 'caller' ? (
+                      <Chip key={c.id} on={toCaller === c.id} onClick={() => setToCaller(c.id)}>
+                        {c.name}
+                      </Chip>
+                    ) : (
+                      <Chip key={c.id} on={chosen.includes(c.id)} onClick={() => setChosen(toggle(chosen, c.id))}>
+                        {c.name}
+                      </Chip>
+                    ),
+                  )}
+                </div>
+              )}
+            </Section>
+
+            <Section step={4} icon={Settings2} title="Options">
+              <div className="divide-y divide-border/60">
+                <Toggle label="Mark as Priority" hint="They show at the top of the new caller's list." checked={markPriority} onChange={setMarkPriority} />
+                <Toggle
+                  label="Show as “Not called yet”"
+                  hint="A fresh start for the new caller. Call history and caller stats are kept."
+                  checked={resetToNew}
+                  onChange={setResetToNew}
+                />
+                <Toggle label="Notify the new owners" hint="One notification per caller, not one per lead." checked={notify} onChange={setNotify} />
+              </div>
+            </Section>
           </div>
-          <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button disabled={busy || !from || count === 0} onClick={() => void move()}>
-              {busy && <Loader2 className="mr-1.5 size-4 animate-spin" />}
-              Move {count > 0 ? count : ''} lead{count === 1 ? '' : 's'}
-            </Button>
-          </DialogFooter>
+
+          <div className="flex flex-col gap-3 border-t border-border/70 bg-muted/30 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 text-xs text-muted-foreground">
+              {!ready ? (
+                'Choose whose leads and where they go.'
+              ) : previewing ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Loader2 className="size-3.5 animate-spin" /> Counting…
+                </span>
+              ) : previewError ? (
+                <span className="text-rose-600">{previewError}</span>
+              ) : preview ? (
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-foreground">
+                    {count} lead{count === 1 ? '' : 's'} will move
+                    {preview.total > count && <span className="font-normal text-muted-foreground"> (of {preview.total} matching)</span>}
+                  </p>
+                  {(Object.keys(preview.byStatus).length > 0 || preview.priority > 0) && (
+                    <p>
+                      {Object.entries(preview.byStatus)
+                        .map(([s, n]) => `${n} ${STATUS_LABEL[s as Status]?.toLowerCase() ?? s}`)
+                        .concat(preview.priority ? [`${preview.priority} priority`] : [])
+                        .join(' · ')}
+                    </p>
+                  )}
+                  {count > 0 && (
+                    <p className="truncate">
+                      →{' '}
+                      {Object.entries(preview.perTarget)
+                        .map(([k, n]) => `${targetLabel(k)} ${n}`)
+                        .join(', ')}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button disabled={busy || !ready || previewing || !!previewError || count === 0} onClick={() => void move()}>
+                {busy && <Loader2 className="mr-1.5 size-4 animate-spin" />}
+                Move {count > 0 ? count : ''} lead{count === 1 ? '' : 's'}
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </>
