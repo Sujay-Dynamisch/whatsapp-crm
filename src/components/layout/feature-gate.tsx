@@ -7,7 +7,8 @@ import { useTranslations } from 'next-intl';
 
 import { useAuth } from '@/hooks/use-auth';
 import { FEATURE_INFO, featureForPath, isFeature, type Feature } from '@/lib/features';
-import { VIEW_ONLY_AREAS, areaForPath, isArea, type Area } from '@/lib/auth/permissions';
+import { VIEW_ONLY_AREAS, areaForPath, isArea, isCallerPlaygroundPath, type Area } from '@/lib/auth/permissions';
+import { useCallerScoped } from '@/hooks/use-caller-scoped';
 
 /**
  * Client-side half of the feature entitlements (migration 045).
@@ -22,6 +23,7 @@ export function FeatureGate({ children }: { children: React.ReactNode }) {
   const { hasFeature, can } = useAuth();
   const tp = useTranslations('Permissions');
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const callerScoped = useCallerScoped();
 
   // Read from the URL during render rather than useSearchParams, which
   // would force a Suspense boundary around the whole dashboard. Pages
@@ -38,9 +40,14 @@ export function FeatureGate({ children }: { children: React.ReactNode }) {
   if (feature && !hasFeature(feature)) return <FeatureUnavailable feature={feature} />;
 
   // Custom roles (062): no access → explain; view-only → say so once.
+  // Callers always get the AI Playground (/agents), whatever their role says.
+  const callerOpen = isCallerPlaygroundPath(pathname);
   const area = areaForPath(pathname);
-  if (area && !can(area)) return <NoAccess area={area} />;
-  const viewOnly = area && !VIEW_ONLY_AREAS.includes(area) && !can(area, 'edit');
+  if (area && !can(area)) {
+    if (!callerOpen || callerScoped === false) return <NoAccess area={area} />;
+    if (callerScoped === null) return null; // still checking — no "no access" flash
+  }
+  const viewOnly = area && !callerOpen && !VIEW_ONLY_AREAS.includes(area) && !can(area, 'edit');
   const noAccessKey = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('no_access');
   const blockedFrom = isArea(noAccessKey) && dismissed !== `${pathname}:${noAccessKey}` ? noAccessKey : null;
 

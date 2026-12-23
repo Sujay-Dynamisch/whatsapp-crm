@@ -212,7 +212,8 @@ export function isCallerPlaygroundPath(pathname: string): boolean {
 }
 
 /** POSTs that only read (generate / translate) — allowed with View. */
-const READ_POSTS = ['/api/messages/translate', '/api/ai/draft'];
+// The Playground only generates replies (and reads files): usable with View.
+const READ_POSTS = ['/api/messages/translate', '/api/ai/draft', '/api/ai/playground', '/api/ai/assistant'];
 
 function matches(pathname: string, prefix: string, exact?: boolean): boolean {
   return pathname === prefix || (!exact && pathname.startsWith(`${prefix}/`));
