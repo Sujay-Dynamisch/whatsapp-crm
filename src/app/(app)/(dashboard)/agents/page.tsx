@@ -3,9 +3,10 @@
 import { PageGuide } from '@/components/guide/page-guide';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Bot, Sparkles, Settings2, BarChart3, Loader2 } from 'lucide-react';
+import { Bot, Settings2, BarChart3, Loader2 } from 'lucide-react';
+import { SparkIcon } from '@/components/agents/spark-icon';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { AiPlayground } from '@/components/agents/ai-playground';
+import { AiPlayground, type PlaygroundAccessInfo } from '@/components/agents/ai-playground';
 import { AiUsageCard } from '@/components/agents/ai-usage';
 import { AiConfig } from '@/components/settings/ai-config';
 import { BackupModelCard } from '@/components/agents/backup-model-card';
@@ -22,12 +23,24 @@ export default function AgentsPage() {
   const canViewUsage = accountRole ? canEditSettings(accountRole) : false;
   const [tab, setTab] = useState<Tab>('playground');
   const [decided, setDecided] = useState(false);
+  const [access, setAccess] = useState<PlaygroundAccessInfo | null>(null);
+  // Callers only get the Playground (limited to their own leads, 10 a day).
+  const callerOnly = access?.scope === 'caller';
 
   // Land first-time users on Setup, returning users on the Playground.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        const info = await fetch('/api/ai/assistant')
+          .then((r) => (r.ok ? (r.json() as Promise<PlaygroundAccessInfo>) : null))
+          .catch(() => null);
+        if (cancelled) return;
+        setAccess(info);
+        if (info?.scope === 'caller') {
+          setTab('playground');
+          return;
+        }
         const res = await fetch('/api/ai/config');
         const data = await res.json().catch(() => ({}));
         if (!cancelled) setTab(data?.configured ? 'playground' : 'setup');
@@ -90,12 +103,14 @@ export default function AgentsPage() {
         >
           <TabsList>
             <TabsTrigger value="playground">
-              <Sparkles className="mr-1.5 h-4 w-4" /> {t('tabPlayground')}
+              <SparkIcon className="mr-1.5 h-4 w-4" /> {t('tabPlayground')}
             </TabsTrigger>
-            <TabsTrigger value="setup">
-              <Settings2 className="mr-1.5 h-4 w-4" /> {t('tabSetup')}
-            </TabsTrigger>
-            {canViewUsage && (
+            {!callerOnly && (
+              <TabsTrigger value="setup">
+                <Settings2 className="mr-1.5 h-4 w-4" /> {t('tabSetup')}
+              </TabsTrigger>
+            )}
+            {canViewUsage && !callerOnly && (
               <TabsTrigger value="usage">
                 <BarChart3 className="mr-1.5 h-4 w-4" /> {t('tabUsage')}
               </TabsTrigger>
@@ -103,17 +118,19 @@ export default function AgentsPage() {
           </TabsList>
 
           <TabsContent value="playground" className="mt-4">
-            <AiPlayground onGoToSetup={() => setTab('setup')} />
+            <AiPlayground access={access} onGoToSetup={callerOnly ? undefined : () => setTab('setup')} />
           </TabsContent>
 
+          {!callerOnly && (
           <TabsContent value="setup" className="mt-4">
             {canViewUsage && <ModelStatusCard />}
             <AiConfig />
             <BackupModelCard />
             {hasFeature('window_keepalive') && <WindowKeepaliveCard />}
           </TabsContent>
+          )}
 
-          {canViewUsage && (
+          {canViewUsage && !callerOnly && (
             <TabsContent value="usage" className="mt-4">
               <ModelStatusCard />
               <AiUsageCard />

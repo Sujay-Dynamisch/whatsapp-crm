@@ -103,6 +103,10 @@ interface NavItem {
   feature?: Feature;
   /** Owners, admins and staff only — hidden for callers (scoped to their own leads). */
   staffOnly?: boolean;
+  /** Shown to callers even when their role hides the area (AI Playground). */
+  callerOpen?: boolean;
+  /** Small "New" chip after the label. */
+  isNew?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -125,7 +129,7 @@ const navItems: NavItem[] = [
   { href: "/automations", labelKey: "automations", icon: Zap, feature: "automations" },
   { href: "/flows", labelKey: "flows", icon: Workflow, beta: true, feature: "flows" },
   { href: "/journeys", labelKey: "journeys", icon: Route, feature: "journeys" },
-  { href: "/agents", labelKey: "aiAgents", icon: Bot, feature: "ai_agents" },
+  { href: "/agents", labelKey: "aiAgents", icon: Bot, feature: "ai_agents", callerOpen: true, isNew: true },
 ];
 
 const bottomNavItems = [
@@ -273,7 +277,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               // Custom roles (062): areas the role can't see are hidden.
               .filter((item) => {
                 const area = areaForPath(item.href);
-                return !area || can(area);
+                return !area || can(area) || (!!item.callerOpen && callerScoped);
               })
               .map((item) => {
               const isActive =
@@ -312,6 +316,11 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                         className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300"
                       >
                         {t("beta")}
+                      </span>
+                    )}
+                    {item.isNew && (
+                      <span className="rounded-full bg-emerald-500 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-white">
+                        {t("new")}
                       </span>
                     )}
                     {showUnreadDot && (

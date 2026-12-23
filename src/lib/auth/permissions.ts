@@ -195,6 +195,22 @@ const PATH_RULES: { prefix: string; area: Area; exact?: boolean }[] = [
 /** Secret-authenticated system calls and public hooks — never member-gated. */
 const UNGATED = ['/api/automations/cron', '/api/flows/cron', '/api/journeys/hooks', '/api/whatsapp/webhook'];
 
+/**
+ * The AI Playground is open to scoped callers (086) even when their role
+ * hides the AI area: the page itself and its three APIs only. The routes
+ * enforce the caller's own-leads scope and daily limit.
+ */
+const CALLER_PLAYGROUND: { prefix: string; exact?: boolean }[] = [
+  { prefix: '/agents', exact: true },
+  { prefix: '/api/ai/assistant', exact: true },
+  { prefix: '/api/ai/playground', exact: true },
+  { prefix: '/api/ai/playground/upload', exact: true },
+];
+
+export function isCallerPlaygroundPath(pathname: string): boolean {
+  return CALLER_PLAYGROUND.some((r) => matches(pathname, r.prefix, r.exact));
+}
+
 /** POSTs that only read (generate / translate) — allowed with View. */
 const READ_POSTS = ['/api/messages/translate', '/api/ai/draft'];
 

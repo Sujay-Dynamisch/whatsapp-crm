@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { featureDisabledBody, featureForPath, isFeatureEnabled } from '@/lib/features'
-import { accessVerdict, areaForPath, parseAccess } from '@/lib/auth/permissions'
+import { accessVerdict, areaForPath, isCallerPlaygroundPath, parseAccess } from '@/lib/auth/permissions'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
@@ -142,7 +142,12 @@ export async function middleware(request: NextRequest) {
       // Before 062 (or a lookup hiccup) the database policies still apply.
       if (!/my_permissions/.test(error.message)) console.error('[middleware] permission lookup failed:', error.message)
     } else {
-      const verdict = accessVerdict(parseAccess(access), request.nextUrl.pathname, request.method)
+      let verdict = accessVerdict(parseAccess(access), request.nextUrl.pathname, request.method)
+      // Callers may use the AI Playground even when their role hides AI.
+      if (!verdict.ok && isCallerPlaygroundPath(request.nextUrl.pathname)) {
+        const { data: scoped } = await supabase.rpc('my_caller_restricted')
+        if (scoped === true) verdict = { ok: true }
+      }
       if (!verdict.ok) {
         if (request.nextUrl.pathname.startsWith('/api/')) {
           return withRefreshedCookies(
