@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
-import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { toErrorResponse } from '@/lib/auth/account'
+import { supabaseAdmin } from '@/lib/ai/admin-client'
+import { getPlaygroundAccess, limitReachedBody, messagesLeft, requireBotTester } from '@/lib/ai/assistant/access'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { loadAiConfig } from '@/lib/ai/config'
 import { readUploadedFile } from '@/lib/ai/vision'
@@ -25,7 +27,7 @@ function kindOf(file: File): Kind | null {
 }
 
 /**
- * POST /api/ai/playground/upload  (agent+), multipart "file".
+ * POST /api/ai/playground/upload  (agent+ and callers), multipart "file".
  * Turns a file into text for the Playground: text files are read as-is,
  * images / PDFs are read by the account's OpenAI model, voice is
  * transcribed (same Whisper setup as the inbox). Nothing is stored.
@@ -33,7 +35,15 @@ function kindOf(file: File): Kind | null {
  */
 export async function POST(request: Request) {
   try {
-    const { supabase, accountId, userId } = await requireRole('agent')
+    const access = await getPlaygroundAccess()
+    requireBotTester(access)
+    const { accountId, userId } = access
+    const isCaller = access.scope === 'caller'
+    // Reading a file costs AI too: callers need messages left today.
+    if (isCaller && (await messagesLeft(accountId, userId)) <= 0) {
+      return NextResponse.json({ ...limitReachedBody, left: 0 }, { status: 429 })
+    }
+    const supabase = isCaller ? supabaseAdmin() : access.supabase
     const limit = checkRateLimit(`ai-upload:${userId}`, RATE_LIMITS.aiDraft)
     if (!limit.success) return rateLimitResponse(limit)
 

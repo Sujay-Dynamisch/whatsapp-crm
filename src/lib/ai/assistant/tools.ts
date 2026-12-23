@@ -80,6 +80,15 @@ export interface Ctx {
   db: SupabaseClient;
   accountId: string;
   tzOffsetMin: number;
+  /** Set for a scoped caller: every tool only sees this caller's own leads. */
+  callerId?: string;
+}
+
+/** A scoped caller always gets their own id; asking for someone else is refused. */
+function scopedCaller(ctx: Ctx, asked: string | null | undefined): string | null | undefined {
+  if (!ctx.callerId) return asked;
+  if (asked !== undefined && asked !== ctx.callerId) throw new ToolInputError('You can only see your own leads');
+  return ctx.callerId;
 }
 
 /** Caller (member) names of the account, by user id. */
@@ -137,7 +146,7 @@ async function contactsById(ctx: Ctx, ids: string[]) {
 async function leads(ctx: Ctx, a: Record<string, unknown>): Promise<ToolResult> {
   const names = await memberNames(ctx);
   const callerName = str(a.caller);
-  const caller = callerName === undefined ? undefined : resolveCaller(callerName, names);
+  const caller = scopedCaller(ctx, callerName === undefined ? undefined : resolveCaller(callerName, names));
   const status = str(a.status);
   if (status && !['new', 'called', 'no_answer'].includes(status)) throw new ToolInputError(`Unknown status "${status}"`);
   const priority = a.priority === true;
@@ -292,7 +301,7 @@ async function callers(ctx: Ctx, a: Record<string, unknown>): Promise<ToolResult
   const [newBy, calledBy, noAnsBy] = [st('new'), st('called'), st('no_answer')];
   const prioBy = count(open.filter((x) => x.priority === 'high'), (x) => x.assigned_caller_id);
   const paidBy = count(paid, (x) => x.caller_id);
-  const rows = (cs ?? []).map((c) => {
+  const rows = (cs ?? []).filter((c) => !ctx.callerId || c.user_id === ctx.callerId).map((c) => {
     const id = c.user_id as string;
     return {
       caller: names.get(id) ?? 'Caller',
@@ -327,7 +336,7 @@ async function callers(ctx: Ctx, a: Record<string, unknown>): Promise<ToolResult
 async function payments(ctx: Ctx, a: Record<string, unknown>): Promise<ToolResult> {
   const names = await memberNames(ctx);
   const callerName = str(a.caller);
-  const caller = callerName === undefined ? undefined : resolveCaller(callerName, names);
+  const caller = scopedCaller(ctx, callerName === undefined ? undefined : resolveCaller(callerName, names));
   const from = dayBound(a.from, ctx.tzOffsetMin);
   const to = dayBound(a.to, ctx.tzOffsetMin, true);
   const rows = await fetchAll<{ contact_id: string; caller_id: string | null; amount: number | string | null; source: string; converted_at: string }>((lo, hi) => {
@@ -366,6 +375,7 @@ async function payments(ctx: Ctx, a: Record<string, unknown>): Promise<ToolResul
 }
 
 async function broadcasts(ctx: Ctx, a: Record<string, unknown>): Promise<ToolResult> {
+  if (ctx.callerId) throw new ToolInputError('Broadcast results are only for admins');
   const from = dayBound(a.from, ctx.tzOffsetMin);
   const to = dayBound(a.to, ctx.tzOffsetMin, true);
   let q = ctx.db
@@ -421,19 +431,26 @@ async function summary(ctx: Ctx, a: Record<string, unknown>): Promise<ToolResult
     if (to) out = out.lt(col, to);
     return out;
   };
+  const me = ctx.callerId;
+  const contacts = () => {
+    const q = ctx.db.from('contacts').select('id', head).eq('account_id', ctx.accountId);
+    return me ? q.eq('assigned_caller_id', me) : q;
+  };
+  const requests = ctx.db.from('callback_requests').select('id', head).eq('account_id', ctx.accountId).eq('status', 'new');
   const [all, fresh, notCalled, paid] = await Promise.all([
-    ctx.db.from('contacts').select('id', head).eq('account_id', ctx.accountId),
-    inRange(ctx.db.from('contacts').select('id', head).eq('account_id', ctx.accountId), 'created_at'),
-    ctx.db.from('callback_requests').select('id', head).eq('account_id', ctx.accountId).eq('status', 'new'),
-    fetchAll<{ amount: number | string | null }>((lo, hi) =>
-      inRange(ctx.db.from('conversions').select('amount').eq('account_id', ctx.accountId), 'converted_at').order('id').range(lo, hi),
-    ),
+    contacts(),
+    inRange(contacts(), 'created_at'),
+    me ? requests.eq('assigned_caller_id', me) : requests,
+    fetchAll<{ amount: number | string | null }>((lo, hi) => {
+      const q = ctx.db.from('conversions').select('amount').eq('account_id', ctx.accountId);
+      return inRange(me ? q.eq('caller_id', me) : q, 'converted_at').order('id').range(lo, hi);
+    }),
   ]);
   const revenue = paid.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const range = `${fromDay} → ${str(a.to) ?? 'today'}`;
   return {
     stats: [
-      { label: 'Total leads', value: (all.count ?? 0).toLocaleString('en-IN') },
+      { label: me ? 'My leads' : 'Total leads', value: (all.count ?? 0).toLocaleString('en-IN') },
       { label: 'New leads', value: (fresh.count ?? 0).toLocaleString('en-IN'), hint: range },
       { label: 'Paid', value: paid.length.toLocaleString('en-IN'), hint: range },
       { label: 'Revenue', value: `₹${revenue.toLocaleString('en-IN')}`, hint: range },
