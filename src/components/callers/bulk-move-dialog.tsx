@@ -7,7 +7,7 @@
 // Server: POST /api/callers/reassign-bulk (src/lib/callers/bulk-move.ts).
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRightLeft, CalendarRange, Check, Filter, Loader2, Settings2, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, ArrowRightLeft, CalendarRange, Check, Filter, Flag, Hash, Loader2, Settings2, Sparkles, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -35,6 +35,7 @@ interface Preview {
   byStatus: Record<string, number>;
   priority: number;
   perTarget: Record<string, number>;
+  leads: { id: string; name: string | null; phone: string | null; status: string | null; priority: string | null; from: string; to: string }[];
 }
 
 /** yyyy-mm-dd (local) → ISO start of that day / of the next day. */
@@ -156,7 +157,7 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
       dateField,
       dateFrom: dayStart(dateFrom),
       dateTo: dayAfter(dateTo),
-      minNoAnswer: Number(minNoAnswer) || 0,
+      minNoAnswer: statuses.includes('no_answer') ? Number(minNoAnswer) || 0 : 0,
       excludeClosed,
       limit: Number(limit) || 0,
       order,
@@ -281,90 +282,69 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
               </div>
             </Section>
 
-            <Section step={2} icon={Filter} title="Which leads" hint="Leave everything empty to move all their open leads.">
-              <div className="space-y-1.5">
-                <p className="text-xs font-medium text-muted-foreground">Call status</p>
-                <div className="flex flex-wrap gap-2">
-                  {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
-                    <Chip key={s} on={statuses.includes(s)} onClick={() => setStatuses(toggle(statuses, s))}>
-                      {STATUS_LABEL[s]}
-                    </Chip>
-                  ))}
-                </div>
+            <Section step={2} icon={Filter} title="Call status" hint="Pick none to move all their open leads.">
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
+                  <Chip key={s} on={statuses.includes(s)} onClick={() => setStatuses(toggle(statuses, s))}>
+                    {STATUS_LABEL[s]}
+                  </Chip>
+                ))}
+                <Chip on={priority === 'high'} onClick={() => setPriority(priority === 'high' ? 'any' : 'high')}>
+                  <Flag className="size-3" /> Priority
+                </Chip>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-muted-foreground">Priority</p>
-                  <Segmented
-                    value={priority}
-                    onChange={setPriority}
-                    options={[
-                      { value: 'any', label: 'Any' },
-                      { value: 'high', label: 'Priority' },
-                      { value: 'normal', label: 'Normal' },
-                    ]}
-                  />
+              {statuses.includes('no_answer') && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  Didn&apos;t pick up at least
+                  <Input type="number" min={0} max={50} placeholder="1" value={minNoAnswer} onChange={(e) => setMinNoAnswer(e.target.value)} className="h-8 w-16" />
+                  times
                 </div>
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-muted-foreground">Didn&apos;t pick up at least</p>
-                  <div className="flex items-center gap-2">
-                    <Input type="number" min={0} max={50} placeholder="0" value={minNoAnswer} onChange={(e) => setMinNoAnswer(e.target.value)} className="h-8 w-20" />
-                    <span className="text-xs text-muted-foreground">times</span>
-                  </div>
-                </div>
-              </div>
-              <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                    <CalendarRange className="size-3.5" /> Dates
-                  </p>
-                  <Segmented
-                    value={dateField}
-                    onChange={setDateField}
-                    options={[
-                      { value: 'requested', label: 'Lead came in' },
-                      { value: 'handled', label: 'Last call marked' },
-                    ]}
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-8 w-40" aria-label="From date" />
-                  <span className="text-xs text-muted-foreground">to</span>
-                  <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-8 w-40" aria-label="To date" />
-                  {(dateFrom || dateTo) && (
-                    <button
-                      type="button"
-                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                      onClick={() => {
-                        setDateFrom('');
-                        setDateTo('');
-                      }}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-muted-foreground">Move at most</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Input type="number" min={0} max={2000} placeholder="All" value={limit} onChange={(e) => setLimit(e.target.value)} className="h-8 w-24" />
-                    <Segmented
-                      value={order}
-                      onChange={setOrder}
-                      options={[
-                        { value: 'oldest', label: 'Oldest first' },
-                        { value: 'newest', label: 'Newest first' },
-                      ]}
-                    />
-                  </div>
-                </div>
-                <Toggle label="Skip paid & closed leads" hint="Customers, unsubscribed and closed leads stay where they are." checked={excludeClosed} onChange={setExcludeClosed} />
+              )}
+            </Section>
+
+            <Section step={3} icon={CalendarRange} title="Dates" hint="Optional. Leave empty for any date.">
+              <Segmented
+                value={dateField}
+                onChange={setDateField}
+                options={[
+                  { value: 'requested', label: 'Lead came in' },
+                  { value: 'handled', label: 'Last call marked' },
+                ]}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-9 w-44" aria-label="From date" />
+                <span className="text-xs text-muted-foreground">to</span>
+                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-9 w-44" aria-label="To date" />
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                    onClick={() => {
+                      setDateFrom('');
+                      setDateTo('');
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
             </Section>
 
-            <Section step={3} icon={Sparkles} title="Move them to">
+            <Section step={4} icon={Hash} title="How many" hint="Leave empty to move all of them.">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input type="number" min={0} max={2000} placeholder="All" value={limit} onChange={(e) => setLimit(e.target.value)} className="h-9 w-28" />
+                <Segmented
+                  value={order}
+                  onChange={setOrder}
+                  options={[
+                    { value: 'oldest', label: 'Oldest first' },
+                    { value: 'newest', label: 'Newest first' },
+                  ]}
+                />
+              </div>
+            </Section>
+
+            <Section step={5} icon={Sparkles} title="Move them to">
               <div className="grid gap-2 sm:grid-cols-2">
                 {(
                   [
@@ -409,8 +389,9 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
               )}
             </Section>
 
-            <Section step={4} icon={Settings2} title="Options">
+            <Section step={6} icon={Settings2} title="Options">
               <div className="divide-y divide-border/60">
+                <Toggle label="Skip paid & closed leads" hint="Customers, unsubscribed and closed leads stay where they are." checked={excludeClosed} onChange={setExcludeClosed} />
                 <Toggle label="Mark as Priority" hint="They show at the top of the new caller's list." checked={markPriority} onChange={setMarkPriority} />
                 <Toggle
                   label="Show as “Not called yet”"
@@ -421,6 +402,62 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
                 <Toggle label="Notify the new owners" hint="One notification per caller, not one per lead." checked={notify} onChange={setNotify} />
               </div>
             </Section>
+
+            {ready && preview && !previewError && (
+              <section className="rounded-xl border border-primary/30 bg-primary/5 p-4">
+                <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <p className="text-3xl font-bold leading-none text-foreground">{count}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      lead{count === 1 ? '' : 's'} will move
+                      {preview.total > count && ` (of ${preview.total} matching)`}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(preview.perTarget).map(([k, n]) => (
+                      <span key={k} className="rounded-full bg-background px-2.5 py-1 text-xs font-medium text-foreground ring-1 ring-border">
+                        {targetLabel(k)} <span className="text-primary">+{n}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                {preview.leads.length > 0 && (
+                  <div className="max-h-72 overflow-y-auto rounded-lg border border-border/70 bg-background">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 bg-muted/80 text-left text-muted-foreground backdrop-blur">
+                        <tr>
+                          <th className="px-3 py-2 font-medium">Lead</th>
+                          <th className="px-3 py-2 font-medium">Status</th>
+                          <th className="px-3 py-2 font-medium">Move</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {preview.leads.map((l) => (
+                          <tr key={l.id}>
+                            <td className="px-3 py-2">
+                              <p className="font-medium text-foreground">{l.name || l.phone || 'Unknown'}</p>
+                              {l.name && l.phone && <p className="text-muted-foreground">{l.phone}</p>}
+                            </td>
+                            <td className="px-3 py-2 text-muted-foreground">
+                              {l.status ? (STATUS_LABEL[l.status as Status] ?? l.status) : 'Open'}
+                              {l.priority === 'high' && <Flag className="ml-1 inline size-3 text-amber-500" />}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                              {targetLabel(l.from)} <ArrowRight className="mx-0.5 inline size-3" /> <span className="font-medium text-foreground">{targetLabel(l.to)}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {count > preview.leads.length && (
+                      <p className="border-t border-border/60 px-3 py-2 text-center text-xs text-muted-foreground">
+                        Showing first {preview.leads.length} of {count}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
 
           <div className="flex flex-col gap-3 border-t border-border/70 bg-muted/30 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -434,10 +471,9 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
               ) : previewError ? (
                 <span className="text-rose-600">{previewError}</span>
               ) : preview ? (
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   <p className="text-sm font-semibold text-foreground">
                     {count} lead{count === 1 ? '' : 's'} will move
-                    {preview.total > count && <span className="font-normal text-muted-foreground"> (of {preview.total} matching)</span>}
                   </p>
                   {(Object.keys(preview.byStatus).length > 0 || preview.priority > 0) && (
                     <p>
@@ -445,14 +481,6 @@ export function BulkMoveDialog({ callers, unassigned, onDone }: { callers: BulkC
                         .map(([s, n]) => `${n} ${STATUS_LABEL[s as Status]?.toLowerCase() ?? s}`)
                         .concat(preview.priority ? [`${preview.priority} priority`] : [])
                         .join(' · ')}
-                    </p>
-                  )}
-                  {count > 0 && (
-                    <p className="truncate">
-                      →{' '}
-                      {Object.entries(preview.perTarget)
-                        .map(([k, n]) => `${targetLabel(k)} ${n}`)
-                        .join(', ')}
                     </p>
                   )}
                 </div>

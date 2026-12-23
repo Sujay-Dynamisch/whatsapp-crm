@@ -246,7 +246,11 @@ export interface MovePreview {
   byStatus: Record<string, number>;
   priority: number;
   perTarget: Record<string, number>; // 'unassigned' for Admin Unassigned
+  /** The first PREVIEW_LIST leads, in move order, for the admin to check. */
+  leads: { id: string; name: string | null; phone: string | null; status: string | null; priority: string | null; from: string; to: string }[];
 }
+
+export const PREVIEW_LIST = 200;
 
 const targetKey = (t: string | null) => t ?? 'unassigned';
 
@@ -262,7 +266,28 @@ export async function previewMove(db: SupabaseClient, accountId: string, r: Move
   for (const l of leads) if (l.status) byStatus[l.status] = (byStatus[l.status] ?? 0) + 1;
   const perTarget: Record<string, number> = {};
   for (const t of plan.values()) perTarget[targetKey(t)] = (perTarget[targetKey(t)] ?? 0) + 1;
-  return { count: leads.length, total: all.length, byStatus, priority: leads.filter((l) => l.priority === 'high').length, perTarget };
+  const shown = leads.slice(0, PREVIEW_LIST);
+  const info = new Map<string, { name: string | null; phone: string | null }>();
+  if (shown.length) {
+    const { data } = await db.from('contacts').select('id, name, phone').eq('account_id', accountId).in('id', shown.map((l) => l.contactId));
+    for (const c of data ?? []) info.set(c.id as string, { name: (c.name as string | null) ?? null, phone: (c.phone as string | null) ?? null });
+  }
+  return {
+    count: leads.length,
+    total: all.length,
+    byStatus,
+    priority: leads.filter((l) => l.priority === 'high').length,
+    perTarget,
+    leads: shown.map((l) => ({
+      id: l.contactId,
+      name: info.get(l.contactId)?.name ?? null,
+      phone: info.get(l.contactId)?.phone ?? null,
+      status: l.status,
+      priority: l.priority,
+      from: targetKey(l.owner),
+      to: targetKey(plan.get(l.contactId) ?? null),
+    })),
+  };
 }
 
 export async function runMove(
