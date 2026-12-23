@@ -42,6 +42,13 @@ import { Markdown } from '@/components/agents/playground/markdown';
 import { DataTableCard, type DataTable } from '@/components/agents/playground/data-table-card';
 
 type Mode = 'assistant' | 'bot';
+
+/** GET /api/ai/assistant: who is using the Playground (callers: own leads, daily limit). */
+export interface PlaygroundAccessInfo {
+  scope: 'admin' | 'caller' | 'member';
+  limit: number | null;
+  left: number | null;
+}
 type FileKind = 'image' | 'pdf' | 'text' | 'audio';
 
 interface Attachment {
@@ -77,6 +84,13 @@ interface Turn {
 const ACCEPT = 'image/*,application/pdf,.pdf,text/*,.csv,.txt,.md,.json,audio/*,.ogg,.opus,.mp3,.m4a,.wav,.webm';
 const MAX_BYTES = 4 * 1024 * 1024;
 const uid = () => Math.random().toString(36).slice(2, 10);
+
+const CALLER_EXAMPLES: { icon: typeof Users; title: string; prompt: string }[] = [
+  { icon: Users, title: 'Not called yet', prompt: "Show my leads I haven't called yet, newest first." },
+  { icon: HelpCircle, title: "Didn't pick up", prompt: "Which of my leads didn't pick up 2 or more times?" },
+  { icon: Wallet, title: 'My paid leads', prompt: 'List my leads who paid this month.' },
+  { icon: BarChart3, title: 'My summary', prompt: 'Give me my summary for this month.' },
+];
 
 const EXAMPLES: Record<Mode, { icon: typeof Users; title: string; prompt: string }[]> = {
   assistant: [
@@ -137,9 +151,18 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
+export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void; access?: PlaygroundAccessInfo | null }) {
   const t = useTranslations('Agents.playground');
-  const [mode, setMode] = useState<Mode>('assistant');
+  const isCaller = access?.scope === 'caller';
+  // Members who are neither admins nor callers only test the bot (as before).
+  const modes: Mode[] = access?.scope === 'member' ? ['bot'] : ['assistant', 'bot'];
+  const [mode, setMode] = useState<Mode>(modes[0]);
+  const [left, setLeft] = useState<number | null>(access?.left ?? null);
+  useEffect(() => {
+    setLeft(access?.left ?? null);
+    if (access?.scope === 'member') setMode('bot');
+  }, [access]);
+  const outOfMessages = isCaller && left !== null && left <= 0;
   const [chats, setChats] = useState<Record<Mode, Turn[]>>({ assistant: [], bot: [] });
   const turns = chats[mode];
   const [input, setInput] = useState('');
@@ -234,6 +257,10 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
     const text = (override ?? input).trim();
     const ready = override ? [] : files.filter((f) => f.status === 'ready');
     if ((!text && !ready.length) || sending) return;
+    if (outOfMessages) {
+      toast.error(`You've used your ${access?.limit ?? 10} AI messages for today. They reset at midnight.`);
+      return;
+    }
     if (!override && files.some((f) => f.status === 'reading')) {
       toast.message('Still reading your file…');
       return;
@@ -259,6 +286,7 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
         }),
       });
       const d = await res.json().catch(() => ({}));
+      if (typeof d.left === 'number') setLeft(d.left);
       if (!res.ok) {
         toast.error(d.code === 'ai_not_configured' ? t('notConfigured') : d.error || t('noReply'));
         setChats((c) => ({ ...c, [sendMode]: turns }));
@@ -294,7 +322,8 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
   };
 
   const lastAssistant = [...turns].reverse().find((x) => x.role === 'assistant');
-  const canSend = (input.trim() || files.some((f) => f.status === 'ready')) && !sending && !files.some((f) => f.status === 'reading');
+  const canSend = (input.trim() || files.some((f) => f.status === 'ready')) && !sending && !outOfMessages && !files.some((f) => f.status === 'reading');
+  const examples = mode === 'assistant' && isCaller ? CALLER_EXAMPLES : EXAMPLES[mode];
 
   const composer = (
     <div
@@ -313,6 +342,11 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
         if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
       }}
     >
+      {outOfMessages && (
+        <p className="mx-3 mt-3 rounded-xl bg-rose-500/10 px-3 py-2 text-xs text-rose-600">
+          You&apos;ve used your {access?.limit ?? 10} AI messages for today. They reset at midnight.
+        </p>
+      )}
       {files.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
           {files.map((a) => (
@@ -351,7 +385,7 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
           }
         }}
         rows={1}
-        placeholder={recording ? 'Listening… tap stop when done' : transcribing ? 'Turning your voice into text…' : mode === 'assistant' ? 'Ask anything about your leads, callers, payments…' : t('placeholder')}
+        placeholder={recording ? 'Listening… tap stop when done' : transcribing ? 'Turning your voice into text…' : mode === 'assistant' ? (isCaller ? 'Ask about your leads…' : 'Ask anything about your leads, callers, payments…') : t('placeholder')}
         className="block max-h-[200px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
       />
       <div className="flex items-center justify-between px-2.5 pb-2.5">
@@ -414,7 +448,7 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
               ['assistant', 'Assistant', Sparkles],
               ['bot', 'Test my bot', Bot],
             ] as [Mode, string, typeof Bot][]
-          ).map(([m, label, Icon]) => (
+          ).filter(([m]) => modes.includes(m)).map(([m, label, Icon]) => (
             <button
               key={m}
               type="button"
@@ -432,9 +466,22 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
             </button>
           ))}
         </div>
+        <div className="flex items-center gap-2">
+        {isCaller && left !== null && (
+          <span
+            className={cn(
+              'rounded-full px-2.5 py-1 text-xs font-medium',
+              left <= 0 ? 'bg-rose-500/10 text-rose-600' : left <= 3 ? 'bg-amber-500/10 text-amber-600' : 'bg-primary/10 text-primary',
+            )}
+            title="AI messages left today (resets at midnight)"
+          >
+            {left} of {access?.limit ?? 10} left today
+          </span>
+        )}
         <Button variant="ghost" size="sm" onClick={() => setTurns(() => [])} disabled={turns.length === 0 || sending} className="text-muted-foreground">
           <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> New chat
         </Button>
+        </div>
       </div>
 
       {turns.length === 0 ? (
@@ -447,17 +494,22 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
               </span>
               <h2 className="text-2xl font-semibold tracking-tight text-foreground">{mode === 'assistant' ? 'What can I help with?' : 'Chat as a customer'}</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                {mode === 'assistant' ? 'Ask about your leads, callers, payments and broadcasts — or attach a file.' : t('emptyDesc')}
+                {mode !== 'assistant'
+                  ? t('emptyDesc')
+                  : isCaller
+                    ? `Ask about your own leads and payments — or attach a file. ${access?.limit ?? 10} messages a day.`
+                    : 'Ask about your leads, callers, payments and broadcasts — or attach a file.'}
               </p>
             </div>
             {composer}
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {EXAMPLES[mode].map((ex) => (
+              {examples.map((ex) => (
                 <button
                   key={ex.title}
                   type="button"
                   onClick={() => void send(ex.prompt)}
-                  className="group flex items-start gap-3 rounded-2xl border border-border bg-background p-3 text-left transition-all hover:border-primary/30 hover:bg-primary/5"
+                  disabled={outOfMessages}
+                  className="group flex disabled:opacity-50 items-start gap-3 rounded-2xl border border-border bg-background p-3 text-left transition-all hover:border-primary/30 hover:bg-primary/5"
                 >
                   <ex.icon className="mt-0.5 size-4 shrink-0 text-primary" />
                   <span className="min-w-0">

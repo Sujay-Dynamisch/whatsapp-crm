@@ -68,8 +68,11 @@ function today(tzOffsetMin: number): string {
   return `${d.toISOString().slice(0, 10)} (${d.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })})`;
 }
 
-function planPrompt(callers: string[], tzOffsetMin: number): string {
-  return `You are the AI assistant inside a WhatsApp CRM, talking to the business admin. Today is ${today(tzOffsetMin)}.
+function planPrompt(callers: string[], tzOffsetMin: number, callerName?: string): string {
+  const who = callerName
+    ? `talking to ${callerName}, a caller (sales person). They can only see THEIR OWN assigned leads and payments — the data tools are automatically limited to them, so never pass another caller's name and don't offer broadcast results`
+    : 'talking to the business admin';
+  return `You are the AI assistant inside a WhatsApp CRM, ${who}. Today is ${today(tzOffsetMin)}.
 Help with their CRM data (leads, callers, payments, broadcasts) and anything else they ask (writing messages, ideas, reading files they attach).
 
 Reply with ONE JSON object and nothing else:
@@ -83,7 +86,7 @@ Reply with ONE JSON object and nothing else:
 Data tools:
 ${TOOL_DOCS}
 
-Callers in this account: ${callers.length ? callers.join(', ') : 'none'}.
+${callerName ? '' : `Callers in this account: ${callers.length ? callers.join(', ') : 'none'}.`}
 Dates: convert "this week", "last month", "yesterday" etc. to YYYY-MM-DD yourself.`;
 }
 
@@ -112,8 +115,9 @@ export async function runAssistant(args: { config: AiConfig; ctx: Ctx; messages:
   const names = await memberNames(ctx);
   const { data: callerRows } = await ctx.db.from('callers').select('user_id').eq('account_id', ctx.accountId);
   const callerNames = (callerRows ?? []).map((c) => names.get(c.user_id as string)).filter((n): n is string => !!n);
+  const me = ctx.callerId ? (names.get(ctx.callerId) ?? 'the caller') : undefined;
 
-  const first = await generateReply({ config, systemPrompt: planPrompt(callerNames, ctx.tzOffsetMin), messages, raw: true });
+  const first = await generateReply({ config, systemPrompt: planPrompt(callerNames, ctx.tzOffsetMin, me), messages, raw: true });
   const plan = parsePlan(first.text);
   if (plan.ask || plan.calls.length === 0) {
     return { text: plan.text, ask: plan.ask, suggestions: plan.suggestions, tables: [], stats: [], notes: [] };

@@ -1,9 +1,17 @@
 import { NextResponse } from 'next/server'
-import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { loadAiConfig } from '@/lib/ai/config'
 import { supabaseAdmin } from '@/lib/ai/admin-client'
 import { runAssistant } from '@/lib/ai/assistant/assistant'
+import {
+  CALLER_DAILY_MESSAGES,
+  getPlaygroundAccess,
+  giveBackMessage,
+  limitReachedBody,
+  messagesLeft,
+  spendMessage,
+} from '@/lib/ai/assistant/access'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
 
 export const maxDuration = 60
@@ -12,17 +20,35 @@ const MAX_TURNS = 20
 const MAX_CHARS = 30_000
 
 /**
- * POST /api/ai/assistant  (admin+)
- * The ChatGPT-style Assistant in Agents → Playground. Answers questions
- * about the account's own data through read-only tools (lib/ai/assistant),
- * can ask a clarifying question, and returns tables / number cards.
+ * GET /api/ai/assistant — what the signed-in member may do in the
+ * Playground: { scope: 'admin' | 'caller' | 'member', limit, left }.
+ * (limit / left are null when not limited.)
+ */
+export async function GET() {
+  try {
+    const a = await getPlaygroundAccess()
+    if (a.scope !== 'caller') return NextResponse.json({ scope: a.scope, limit: null, left: null })
+    return NextResponse.json({ scope: a.scope, limit: CALLER_DAILY_MESSAGES, left: await messagesLeft(a.accountId, a.userId) })
+  } catch (err) {
+    return toErrorResponse(err)
+  }
+}
+
+/**
+ * POST /api/ai/assistant  (admins; callers limited to their own leads and
+ * 10 messages a day). The ChatGPT-style Assistant in Agents → Playground:
+ * answers through read-only tools (lib/ai/assistant), can ask a clarifying
+ * question, and returns tables / number cards.
  * Body: { messages: [{role, content}], tzOffset: Date#getTimezoneOffset() }
  */
 export async function POST(request: Request) {
   try {
-    const { supabase, accountId, userId } = await requireRole('admin')
+    const a = await getPlaygroundAccess()
+    if (a.scope === 'member') {
+      return NextResponse.json({ error: 'The Assistant is for admins and callers', code: 'no_access' }, { status: 403 })
+    }
 
-    const limit = checkRateLimit(`ai-assistant:${userId}`, RATE_LIMITS.aiDraft)
+    const limit = checkRateLimit(`ai-assistant:${a.userId}`, RATE_LIMITS.aiDraft)
     if (!limit.success) return rateLimitResponse(limit)
 
     const body = await request.json().catch(() => null)
@@ -43,13 +69,29 @@ export async function POST(request: Request) {
     const tz = Number(body?.tzOffset)
     const tzOffsetMin = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? Math.round(tz) : -330
 
-    const config = await loadAiConfig(supabase, accountId, { requireActive: false }).catch(() => null)
+    const db = supabaseAdmin()
+    const config = await loadAiConfig(db, a.accountId, { requireActive: false }).catch(() => null)
     if (!config) {
-      return NextResponse.json({ error: 'Set up your AI agent first (Setup tab).', code: 'ai_not_configured' }, { status: 400 })
+      return NextResponse.json({ error: 'The AI agent is not set up yet — ask an admin.', code: 'ai_not_configured' }, { status: 400 })
     }
 
-    const reply = await runAssistant({ config, ctx: { db: supabaseAdmin(), accountId, tzOffsetMin }, messages })
-    return NextResponse.json(reply)
+    let left: number | null = null
+    if (a.scope === 'caller') {
+      left = await spendMessage(a.accountId, a.userId, db)
+      if (left < 0) return NextResponse.json({ ...limitReachedBody, left: 0 }, { status: 429 })
+    }
+
+    try {
+      const reply = await runAssistant({
+        config,
+        ctx: { db, accountId: a.accountId, tzOffsetMin, callerId: a.scope === 'caller' ? a.userId : undefined },
+        messages,
+      })
+      return NextResponse.json({ ...reply, left })
+    } catch (err) {
+      if (a.scope === 'caller') await giveBackMessage(a.accountId, a.userId, db)
+      throw err
+    }
   } catch (err) {
     if (err instanceof AiError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.status })

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
-import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { toErrorResponse } from '@/lib/auth/account'
+import { supabaseAdmin } from '@/lib/ai/admin-client'
+import { getPlaygroundAccess, giveBackMessage, limitReachedBody, requireBotTester, spendMessage } from '@/lib/ai/assistant/access'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { loadAiConfig } from '@/lib/ai/config'
 import { retrieveKnowledge } from '@/lib/ai/knowledge'
@@ -16,7 +18,7 @@ const t = getT('Api')
 const MAX_TURNS = 20
 
 /**
- * POST /api/ai/playground  (agent+)
+ * POST /api/ai/playground  (agent+, and callers: 10 messages a day)
  *
  * Test-chat with the account's agent WITHOUT touching WhatsApp. Runs the
  * exact same path the auto-reply bot uses — knowledge-base retrieval +
@@ -27,7 +29,13 @@ const MAX_TURNS = 20
  */
 export async function POST(request: Request) {
   try {
-    const { supabase, accountId, userId } = await requireRole('agent')
+    const access = await getPlaygroundAccess()
+    requireBotTester(access)
+    const { accountId, userId } = access
+    // Callers may have no AI-area rights of their own: read the agent's setup
+    // with the service role (same account), and count their daily messages.
+    const isCaller = access.scope === 'caller'
+    const supabase = isCaller ? supabaseAdmin() : access.supabase
 
     const limit = checkRateLimit(`ai-playground:${userId}`, RATE_LIMITS.aiDraft)
     if (!limit.success) return rateLimitResponse(limit)
@@ -76,6 +84,13 @@ export async function POST(request: Request) {
       )
     }
 
+    let left: number | null = null
+    if (isCaller) {
+      left = await spendMessage(accountId, userId)
+      if (left < 0) return NextResponse.json({ ...limitReachedBody, left: 0 }, { status: 429 })
+    }
+
+    try {
     const knowledge = await retrieveKnowledge(
       supabase,
       accountId,
@@ -91,7 +106,11 @@ export async function POST(request: Request) {
     })
 
     const { text, handoff } = await generateReply({ config, systemPrompt, messages })
-    return NextResponse.json({ reply: text, handoff })
+    return NextResponse.json({ reply: text, handoff, left })
+    } catch (err) {
+      if (isCaller) await giveBackMessage(accountId, userId)
+      throw err
+    }
   } catch (err) {
     if (err instanceof AiError) {
       return NextResponse.json(

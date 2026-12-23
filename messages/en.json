@@ -32,6 +32,7 @@
     "settings": "Settings",
     "carousels": "Carousels",
     "beta": "Beta",
+    "new": "New",
     "unreadConversations": "{count} unread {count, plural, =1 {conversation} other {conversations}}",
     "unreadNotifications": "{count} unread {count, plural, =1 {notification} other {notifications}}",
     "roleOwner": "Owner",
