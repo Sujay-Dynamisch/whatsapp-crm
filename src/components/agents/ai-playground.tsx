@@ -28,7 +28,6 @@ import {
   Paperclip,
   Plus,
   RotateCcw,
-  Sparkles,
   Square,
   UserCircle2,
   Users,
@@ -39,6 +38,7 @@ import {
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Markdown } from '@/components/agents/playground/markdown';
+import { SparkIcon } from '@/components/agents/spark-icon';
 import { DataTableCard, type DataTable } from '@/components/agents/playground/data-table-card';
 
 type Mode = 'assistant' | 'bot';
@@ -445,9 +445,9 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
         <div className="inline-flex rounded-full border border-border bg-muted/50 p-0.5">
           {(
             [
-              ['assistant', 'Assistant', Sparkles],
+              ['assistant', 'Assistant', SparkIcon],
               ['bot', 'Test my bot', Bot],
-            ] as [Mode, string, typeof Bot][]
+            ] as [Mode, string, (p: { className?: string }) => React.ReactNode][]
           ).filter(([m]) => modes.includes(m)).map(([m, label, Icon]) => (
             <button
               key={m}
@@ -489,8 +489,8 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
         <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8">
           <div className="w-full max-w-2xl">
             <div className="mb-6 text-center">
-              <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/60 text-primary-foreground shadow-lg shadow-primary/20">
-                {mode === 'assistant' ? <Sparkles className="size-5" /> : <Bot className="size-5" />}
+              <span className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-[#D9785A]/10 ring-1 ring-[#D9785A]/20">
+                {mode === 'assistant' ? <SparkIcon className="size-7" /> : <Bot className="size-6 text-primary" />}
               </span>
               <h2 className="text-2xl font-semibold tracking-tight text-foreground">{mode === 'assistant' ? 'What can I help with?' : 'Chat as a customer'}</h2>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -548,8 +548,8 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
                   </div>
                 ) : (
                   <div key={turn.id} className="flex gap-3">
-                    <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-primary/60 text-primary-foreground">
-                      {mode === 'assistant' ? <Sparkles className="size-3.5" /> : <Bot className="size-3.5" />}
+                    <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center">
+                      {mode === 'assistant' ? <SparkIcon className="size-6" /> : <Bot className="size-5 text-primary" />}
                     </span>
                     <div className="min-w-0 flex-1 space-y-3">
                       {turn.content && <Markdown text={turn.content} />}
@@ -620,7 +620,7 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
                               onClick={() => void send(s)}
                               className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs text-foreground transition-all hover:border-primary/40 hover:bg-primary/5"
                             >
-                              <Sparkles className="size-3 text-primary" /> {s}
+                              <SparkIcon className="size-3" /> {s}
                             </button>
                           ))}
                         </div>
@@ -632,8 +632,8 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
 
               {sending && (
                 <div className="flex items-center gap-3">
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-primary/60 text-primary-foreground">
-                    {mode === 'assistant' ? <Sparkles className="size-3.5" /> : <Bot className="size-3.5" />}
+                  <span className="flex size-7 shrink-0 items-center justify-center">
+                    {mode === 'assistant' ? <SparkIcon className="size-6 animate-spin [animation-duration:3s]" /> : <Bot className="size-5 text-primary" />}
                   </span>
                   <span className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Dots /> {mode === 'assistant' ? 'Thinking and checking your data…' : t('thinking')}

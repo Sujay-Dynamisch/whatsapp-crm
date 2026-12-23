@@ -3,7 +3,8 @@
 import { PageGuide } from '@/components/guide/page-guide';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Bot, Sparkles, Settings2, BarChart3, Loader2 } from 'lucide-react';
+import { Bot, Settings2, BarChart3, Loader2 } from 'lucide-react';
+import { SparkIcon } from '@/components/agents/spark-icon';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { AiPlayground, type PlaygroundAccessInfo } from '@/components/agents/ai-playground';
 import { AiUsageCard } from '@/components/agents/ai-usage';
@@ -102,7 +103,7 @@ export default function AgentsPage() {
         >
           <TabsList>
             <TabsTrigger value="playground">
-              <Sparkles className="mr-1.5 h-4 w-4" /> {t('tabPlayground')}
+              <SparkIcon className="mr-1.5 h-4 w-4" /> {t('tabPlayground')}
             </TabsTrigger>
             {!callerOnly && (
               <TabsTrigger value="setup">
