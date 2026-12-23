@@ -20,6 +20,8 @@ export interface GenerateArgs {
   systemPrompt: string
   /** Recent conversation turns, oldest first. */
   messages: ChatMessage[]
+  /** Return the model's text untouched (no WhatsApp formatting / JSON unwrap) — the admin Assistant. */
+  raw?: boolean
 }
 
 /**
@@ -91,7 +93,7 @@ async function generateOnce(args: GenerateArgs): Promise<GenerateResult> {
       break
   }
 
-  const parsed = parseGeneration(result.text, result.usage)
+  const parsed = args.raw ? { text: result.text.trim(), handoff: false, usage: result.usage } : parseGeneration(result.text, result.usage)
   if (result.rateLimit) RATE_LIMITS.set(parsed, result.rateLimit)
   return parsed
 }
