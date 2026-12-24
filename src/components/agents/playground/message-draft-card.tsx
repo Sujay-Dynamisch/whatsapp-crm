@@ -10,6 +10,7 @@ import { AlertTriangle, Check, LayoutTemplate, Loader2, MessageCircle, Send } fr
 import { TemplatePicker, type TemplateSendValues } from '@/components/inbox/template-picker';
 import { Button, buttonVariants } from '@/components/ui/button';
 import type { DraftState } from '@/lib/ai/assistant/app-note';
+import { TEMPLATE_BODY_MAX, fillGeneralTemplate } from '@/lib/ai/assistant/general-template';
 import type { DraftPerson, MessageDraft } from '@/lib/ai/assistant/message-drafts';
 import { cn } from '@/lib/utils';
 import type { MessageTemplate } from '@/types';
@@ -43,6 +44,9 @@ export function MessageDraftCard({
 
   const person = draft.people.find((p) => p.contactId === picked) ?? null;
   const canText = !!person && person.windowOpen && !closed.has(person.contactId);
+  // Outside the 24-hour window the text goes inside the general template.
+  const filled = person && !person.blocked && !canText && draft.template ? fillGeneralTemplate(draft.template, person.name, text) : null;
+  const tooLong = !!filled && filled.preview.length > TEMPLATE_BODY_MAX;
   const sending = result?.state === 'sending';
 
   const post = async (p: DraftPerson, body: Record<string, unknown>, shownText: string) => {
@@ -80,6 +84,21 @@ export function MessageDraftCard({
   const sendText = () => {
     const t = text.trim();
     if (person && canText && !person.blocked && t) void post(person, { message_type: 'text', content_text: t }, t);
+  };
+
+  const sendGeneral = () => {
+    if (!person || !filled || !draft.template || tooLong || !text.trim()) return;
+    void post(
+      person,
+      {
+        message_type: 'template',
+        template_name: draft.template.name,
+        template_language: draft.template.language,
+        template_message_params: { body: filled.params },
+        template_params: filled.params,
+      },
+      filled.preview,
+    );
   };
 
   const sendTemplate = (template: MessageTemplate, values: TemplateSendValues) => {
@@ -169,7 +188,16 @@ export function MessageDraftCard({
       />
 
       {person?.blocked && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{person.blocked}</p>}
-      {person && !person.blocked && !canText && (
+      {filled && (
+        <div className="mt-2">
+          <p className="text-xs text-muted-foreground">
+            They haven’t written in the last 24 hours, so this goes inside your approved template “{draft.template?.name}”. They will get:
+          </p>
+          <p className="mt-1.5 whitespace-pre-wrap break-words rounded-xl bg-muted px-3 py-2 text-foreground">{filled.preview}</p>
+          {tooLong && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">Too long for a template. Shorten it by {filled.preview.length - TEMPLATE_BODY_MAX} characters.</p>}
+        </div>
+      )}
+      {person && !person.blocked && !canText && !filled && (
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
           They haven’t written in the last 24 hours, so WhatsApp allows only an approved template. The text above can’t be sent.
         </p>
@@ -177,15 +205,20 @@ export function MessageDraftCard({
       {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {person && !person.blocked && !canText ? (
+        {person && !person.blocked && !canText && !filled ? (
           <Button size="sm" disabled={sending} onClick={() => setTemplatesOpen(true)}>
             {sending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <LayoutTemplate className="mr-1.5 size-3.5" />}
             {sending ? 'Sending…' : 'Choose a template'}
           </Button>
         ) : (
-          <Button size="sm" disabled={sending || !person || !!person.blocked || !text.trim()} onClick={sendText}>
+          <Button size="sm" disabled={sending || !person || !!person.blocked || !text.trim() || tooLong} onClick={filled ? sendGeneral : sendText}>
             {sending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <Send className="mr-1.5 size-3.5" />}
             {sending ? 'Sending…' : 'Send'}
+          </Button>
+        )}
+        {filled && (
+          <Button size="sm" variant="outline" disabled={sending} onClick={() => setTemplatesOpen(true)}>
+            Other template
           </Button>
         )}
         <Button size="sm" variant="ghost" disabled={sending} onClick={() => onResult({ state: 'cancelled', who: person ? personName(person) : draft.to })}>

@@ -9,6 +9,7 @@
 import { sendBlocks, SEND_BLOCK_TEXT } from '@/lib/contacts/send-block';
 import { windowOpen } from '@/lib/whatsapp/window';
 
+import { pickGeneralTemplate, type GeneralTemplate, type TemplateRow } from './general-template';
 import { memberNames, type Ctx } from './tools';
 
 export const MAX_DRAFTS = 5;
@@ -37,6 +38,8 @@ export interface MessageDraft {
   text: string;
   /** Leads that match "to". More than one: the user picks. */
   people: DraftPerson[];
+  /** Carries the text when a lead hasn't written in 24 hours. Null: the user picks a template. */
+  template: GeneralTemplate | null;
 }
 
 export function parseSendRequests(v: unknown): SendRequest[] {
@@ -63,7 +66,17 @@ export async function buildDrafts(ctx: Ctx, requests: SendRequest[]): Promise<{ 
   if (requests.length > MAX_DRAFTS) {
     notes.push(`I can prepare up to ${MAX_DRAFTS} messages at a time, so only the first ${MAX_DRAFTS} are shown. For many leads, use Broadcasts.`);
   }
-  const names = await memberNames(ctx);
+  const [names, templates] = await Promise.all([
+    memberNames(ctx),
+    ctx.db
+      .from('message_templates')
+      .select('name, language, body_text, category, header_type, header_content, buttons')
+      .eq('account_id', ctx.accountId)
+      .eq('status', 'APPROVED')
+      .order('created_at', { ascending: false }),
+  ]);
+  if (templates.error) console.error('[ai/assistant] templates:', templates.error.message);
+  const template = pickGeneralTemplate((templates.data ?? []) as TemplateRow[]);
 
   const results = await Promise.all(
     requests.slice(0, MAX_DRAFTS).map(async (r): Promise<{ draft?: MessageDraft; notes: string[] }> => {
@@ -96,6 +109,7 @@ export async function buildDrafts(ctx: Ctx, requests: SendRequest[]): Promise<{ 
           draft: {
             to: r.to,
             text: r.text,
+            template,
             people: shown.map((c) => {
               const block = blocks.get(c.id as string);
               const owner = c.assigned_caller_id as string | null;
