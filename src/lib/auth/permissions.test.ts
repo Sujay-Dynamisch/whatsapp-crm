@@ -81,6 +81,11 @@ describe('paths', () => {
     expect(isWriteRequest('POST', '/api/contacts')).toBe(true);
     expect(isWriteRequest('DELETE', '/api/contacts/x')).toBe(true);
     expect(isWriteRequest('POST', '/api/messages/translate')).toBe(false);
+    // The AI Playground only generates replies: usable with View.
+    expect(isWriteRequest('POST', '/api/ai/playground')).toBe(false);
+    expect(isWriteRequest('POST', '/api/ai/playground/upload')).toBe(false);
+    expect(isWriteRequest('POST', '/api/ai/assistant')).toBe(false);
+    expect(isWriteRequest('POST', '/api/ai/config')).toBe(true);
   });
 
   it('verdicts', () => {

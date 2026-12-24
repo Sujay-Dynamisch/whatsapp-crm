@@ -3,8 +3,8 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useEffect } from "react";
+import { useCallerScoped } from "@/hooks/use-caller-scoped";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { areaForPath } from "@/lib/auth/permissions";
@@ -154,17 +154,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const unreadNotifications = useUnreadNotifications();
   const openCallbacks = useOpenCallbacks(hasFeature("callbacks"));
   // Callers (086) don't see staff-only pages (funnel, message costs).
-  const [callerScoped, setCallerScoped] = useState(true);
-  useEffect(() => {
-    if (!user) return;
-    let alive = true;
-    void createClient()
-      .rpc("my_caller_restricted")
-      .then(({ data, error }) => alive && setCallerScoped(!error && data === true));
-    return () => {
-      alive = false;
-    };
-  }, [user]);
+  // Unknown (loading) counts as scoped, so staff-only items never flash in.
+  const callerScoped = useCallerScoped() ?? true;
   // Only surface the account-name strip when it actually carries
   // information. A solo user's personal account is named after them
   // (the 017 signup trigger seeds it from `full_name`), so showing it
