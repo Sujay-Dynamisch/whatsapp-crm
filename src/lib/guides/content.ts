@@ -560,12 +560,12 @@ export const GUIDES: Record<string, Guide> = {
   agents: {
     title: 'AI agent',
     tagline: 'The AI that drafts or sends replies in WhatsApp using your business knowledge.',
-    steps: ['Setup: choose the AI model and add your business information (FAQ, prices, testimonials).', 'Playground: test it by chatting as a customer.', 'Turn on auto-reply only when the answers look right.'],
+    steps: ['Setup: choose the AI model and add your business information (FAQ, prices, testimonials).', 'Playground → Assistant: ask about your leads, or ask it to write a WhatsApp message. Playground → Test my bot: chat as a customer.', 'Turn on auto-reply only when the answers look right.'],
     sections: [
       {
         title: 'Tabs',
         items: [
-          { label: 'Playground', text: 'Try it safely — nothing is sent to customers.' },
+          { label: 'Playground', text: 'Test my bot never sends anything. The Assistant can prepare a WhatsApp message for a lead; it goes out only when you tap Send on the card.' },
           { label: 'Setup', text: 'Model, backup (fallback) model, instructions and knowledge.' },
           { label: 'Usage', text: 'How much AI was used (no message content is stored here).' },
         ],

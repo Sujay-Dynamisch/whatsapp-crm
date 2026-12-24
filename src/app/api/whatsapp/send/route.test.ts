@@ -17,6 +17,9 @@ let contactRow: Record<string, unknown> | null = null
 // The caller's role, as `requireRole` reads it off the profile. Sending
 // requires 'agent'; 'viewer' must be refused before anything reaches Meta.
 let callerRole: string = 'admin'
+// Tags on the contact, and whether the user is a scoped caller.
+let contactTags: Array<Record<string, unknown>> = []
+let scopedCaller = false
 // A conversation created during the request becomes retrievable by id —
 // the shared send core re-loads the conversation (with its contact) from
 // just the id, so the mock must model insert-then-select-by-id.
@@ -61,6 +64,8 @@ function makeSupabaseMock() {
             },
             error: null,
           }
+        case 'contact_tags':
+          return { data: contactTags, error: null }
         case 'message_templates':
           return { data: null, error: null }
         default:
@@ -134,6 +139,7 @@ function makeSupabaseMock() {
       })),
     },
     from: vi.fn((table: string) => builder(table)),
+    rpc: vi.fn(async () => ({ data: scopedCaller, error: null })),
   }
 }
 
@@ -391,5 +397,66 @@ describe('POST /api/whatsapp/send — 24-hour window (Meta 131047)', () => {
     const res = await postText()
     expect(res.status).toBe(200)
     expect(sendTextMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('POST /api/whatsapp/send — from the AI Assistant card', () => {
+  const postAssistant = (extra: Record<string, unknown> = {}) =>
+    POST(
+      new Request('http://localhost/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contact_id: 'contact-1', source: 'assistant', message_type: 'text', content_text: 'Hi', ...extra }),
+      }),
+    )
+
+  beforeEach(() => {
+    messageInserts.length = 0
+    createdConversation = null
+    conversationCreatedConcurrently = null
+    existingConversation = {
+      id: 'conv-1',
+      account_id: 'acct-1',
+      contact_id: 'contact-1',
+      contact: CONTACT,
+      last_customer_message_at: new Date().toISOString(),
+    }
+    contactRow = { ...CONTACT, assigned_caller_id: 'user-1' }
+    contactTags = []
+    scopedCaller = false
+    callerRole = 'agent'
+    supabaseMock = makeSupabaseMock()
+    sendTextMessage.mockClear()
+    sendTemplateMessage.mockClear()
+  })
+
+  afterEach(() => {
+    contactTags = []
+    scopedCaller = false
+  })
+
+  it('sends and returns the chat to open', async () => {
+    scopedCaller = true
+    const res = await postAssistant()
+    expect(res.status).toBe(200)
+    expect((await res.json()).conversation_id).toBe('conv-1')
+    expect(sendTextMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses an unsubscribed lead, text or template', async () => {
+    contactTags = [{ contact_id: 'contact-1', tags: { name: 'Unsubscribe' } }]
+    const res = await postAssistant()
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('unsubscribed')
+    expect((await postAssistant({ message_type: 'template', template_name: 'x' })).status).toBe(409)
+    expect(sendTextMessage).not.toHaveBeenCalled()
+    expect(sendTemplateMessage).not.toHaveBeenCalled()
+  })
+
+  it("refuses a caller messaging someone else's lead", async () => {
+    scopedCaller = true
+    contactRow = { ...CONTACT, assigned_caller_id: 'user-2' }
+    expect((await postAssistant()).status).toBe(403)
+    expect(sendTextMessage).not.toHaveBeenCalled()
   })
 })

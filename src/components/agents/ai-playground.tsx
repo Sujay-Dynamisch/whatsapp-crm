@@ -35,10 +35,13 @@ import {
   X,
 } from 'lucide-react';
 
+import { draftNote } from '@/lib/ai/assistant/app-note';
+import type { MessageDraft } from '@/lib/ai/assistant/message-drafts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Markdown } from '@/components/agents/playground/markdown';
 import { SparkIcon } from '@/components/agents/spark-icon';
+import { MessageDraftCard, type DraftResult } from '@/components/agents/playground/message-draft-card';
 import { DataTableCard, type DataTable } from '@/components/agents/playground/data-table-card';
 
 type Mode = 'assistant' | 'bot';
@@ -67,6 +70,8 @@ interface AssistantReply {
   tables: DataTable[];
   stats: { label: string; value: string; hint?: string }[];
   notes: string[];
+  /** WhatsApp messages waiting for a tap on Send. */
+  drafts?: MessageDraft[];
 }
 
 interface Turn {
@@ -78,6 +83,8 @@ interface Turn {
   payload: string;
   files?: { name: string; kind: FileKind | null }[];
   reply?: AssistantReply;
+  /** What happened to each message card (by its place in reply.drafts). */
+  draftResults?: Record<number, DraftResult>;
   handoff?: boolean;
 }
 
@@ -114,6 +121,16 @@ function filePayload(mode: Mode, a: Attachment): string {
   if (a.kind === 'audio') return text;
   if (a.kind === 'image') return `[Customer sent an image: ${text}]`;
   return `[Customer sent a document "${a.name}": ${text}]`;
+}
+
+/** What the AI sees of a turn: its text, plus what really happened to its message cards. */
+function turnPayload(x: Turn): string {
+  const notes = (x.reply?.drafts ?? []).map((d, i) => {
+    const r = x.draftResults?.[i];
+    const only = d.people.length === 1 ? d.people[0] : null;
+    return draftNote(r?.who ?? (only ? [only.name, only.phone].filter(Boolean).join(' ') : d.to), r?.text ?? d.text, r?.state);
+  });
+  return [x.payload, ...notes].join('\n');
 }
 
 function FileIcon({ kind, className }: { kind: FileKind | null; className?: string }) {
@@ -270,7 +287,9 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
     const userTurn: Turn = { id: uid(), role: 'user', content: text, payload, files: ready.map((a) => ({ name: a.name, kind: a.kind })) };
     const history = [...turns, userTurn];
     const sendMode = mode;
-    setTurns(() => history);
+    // By id, not by snapshot: a message card may be sent while the AI is thinking.
+    const undo = () => setChats((c) => ({ ...c, [sendMode]: c[sendMode].filter((x) => x.id !== userTurn.id) }));
+    setTurns((prev) => [...prev, userTurn]);
     if (!override) {
       setInput('');
       setFiles([]);
@@ -281,7 +300,7 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: history.map((x) => ({ role: x.role, content: x.payload })),
+          messages: history.map((x) => ({ role: x.role, content: turnPayload(x) })),
           tzOffset: new Date().getTimezoneOffset(),
         }),
       });
@@ -289,7 +308,7 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
       if (typeof d.left === 'number') setLeft(d.left);
       if (!res.ok) {
         toast.error(d.code === 'ai_not_configured' ? t('notConfigured') : d.error || t('noReply'));
-        setChats((c) => ({ ...c, [sendMode]: turns }));
+        undo();
         if (!override) setInput(text);
         return;
       }
@@ -304,10 +323,10 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
               reply: d as AssistantReply,
             }
           : { id: uid(), role: 'assistant', content: d.reply || '', payload: d.reply || '…', handoff: Boolean(d.handoff) };
-      setChats((c) => ({ ...c, [sendMode]: [...history, reply] }));
+      setChats((c) => ({ ...c, [sendMode]: [...c[sendMode], reply] }));
     } catch {
       toast.error(t('unreachable'));
-      setChats((c) => ({ ...c, [sendMode]: turns }));
+      undo();
       if (!override) setInput(text);
     } finally {
       setSending(false);
@@ -567,6 +586,26 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
                       )}
 
                       {turn.reply?.tables.map((tb, i) => <DataTableCard key={i} table={tb} />)}
+
+                      {turn.reply?.drafts?.map((d, i) => (
+                        <MessageDraftCard
+                          key={i}
+                          draft={d}
+                          result={turn.draftResults?.[i]}
+                          onResult={(r) =>
+                            setChats((c) => ({
+                              ...c,
+                              assistant: c.assistant.map((x) => {
+                                if (x.id !== turn.id) return x;
+                                const next = { ...x.draftResults };
+                                if (r) next[i] = r;
+                                else delete next[i];
+                                return { ...x, draftResults: next };
+                              }),
+                            }))
+                          }
+                        />
+                      ))}
 
                       {turn.reply?.notes.map((n, i) => (
                         <p key={i} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
