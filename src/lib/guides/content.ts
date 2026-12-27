@@ -358,6 +358,8 @@ export const GUIDES: Record<string, Guide> = {
       'Full amount received? Click Mark fully paid (hover it to see what it does).',
       'Only an advance? Click the lead\x27s card and choose Advance payment, with the amount.',
       'Advance payment? The balance due is shown — add the rest when they pay it.',
+      'Someone missing? Click Add contact: pick a lead or type a new number, set the price and the first payment.',
+      'Open chat on a card takes you to their WhatsApp chat.',
     ],
     sections: [
       {
@@ -390,7 +392,9 @@ export const GUIDES: Record<string, Guide> = {
     ],
     tips: [
       'Every payment entry can be edited if a mistake was made.',
-      'Only admins can delete a payment. It goes to the Trash (button at the top) and can be restored from there.',
+      'Callers have full control of their own leads: add, edit, delete, restore and export. Admins see every lead.',
+      'A deleted payment goes to the Trash (button at the top) and can be restored from there. Only admins can delete it forever.',
+      'Callers only see leads that have them as the caller. If a lead has no caller, an admin can choose one on the card.',
       'Admins can download everything as a CSV (Excel) file.', 'Marking paid adds the paid tag and stops sales messages.'],
     tags: true,
   },

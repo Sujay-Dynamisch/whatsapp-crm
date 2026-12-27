@@ -2,6 +2,7 @@
 
 import { PageGuide } from '@/components/guide/page-guide';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { format, formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
@@ -12,17 +13,21 @@ import {
   Clock,
   Copy,
   Loader2,
+  MessageCircle,
   PhoneOutgoing,
   RefreshCw,
   Search,
   Send,
   Trash2,
   Undo2,
+  UserPlus,
   Wallet,
   X,
   Download,
 } from 'lucide-react';
 import { PaymentLedgerSheet } from '@/components/payments/payment-ledger-sheet';
+import { AddPaymentLead } from '@/components/payments/add-payment-lead';
+import { AssignedCaller } from '@/components/contacts/assigned-caller';
 import { TrashButton } from '@/components/trash/trash-sheet';
 
 import { useAuth } from '@/hooks/use-auth';
@@ -57,6 +62,8 @@ interface Lead {
   note: string | null;
   receipt_at?: string | null;
   receipt_text?: string | null;
+  added_at?: string | null;
+  caller_id?: string | null;
   caller_name?: string | null;
   contact_name: string | null;
   contact_phone: string | null;
@@ -76,6 +83,9 @@ interface Data {
   /** Lead owners — only for people who see every lead. */
   callers?: { id: string; name: string }[];
   show_callers?: boolean;
+  /** Delete, remove card, export, trash: admins, and callers for their own leads. */
+  can_manage?: boolean;
+  usual_price?: number | null;
   stats: { pending: number; receipt: number; paid: number; closed: number; paid_today: number; amount_total: number; balance_due?: number; currency: string };
 }
 
@@ -99,7 +109,8 @@ function money(amount: number, currency: string): string {
 
 export default function PaymentsPage() {
   const t = useTranslations('Payments');
-  const { canSendMessages, canManageMembers } = useAuth();
+  const { canSendMessages, canManageMembers, hasFeature, can } = useAuth();
+  const canAssign = hasFeature('caller_management') && can('callers', 'edit');
   const [data, setData] = useState<Data | null>(null);
   // Draw rows as the user scrolls (the list can hold thousands of leads).
   const { visible: leadRowsVisible, hasMore: leadRowsMore, sentinelRef: leadRowsSentinel } = useIncrementalList(data?.leads ?? [], { step: 40 });
@@ -111,6 +122,8 @@ export default function PaymentsPage() {
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [marking, setMarking] = useState<Lead | null>(null);
+  const [adding, setAdding] = useState(false);
+  const router = useRouter();
   const [ledgerFor, setLedgerFor] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<(typeof METHODS)[number]>('upi');
@@ -146,6 +159,30 @@ export default function PaymentsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Back on this tab (e.g. from the chat): show what changed meanwhile.
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, [load]);
+
+  async function openChat(lead: Lead) {
+    setBusyId(lead.contact_id);
+    try {
+      const res = await fetch(`/api/payments/${lead.contact_id}/chat`, { method: 'POST' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.conversation_id) {
+        toast.error(json?.error || 'Could not open the chat');
+        return;
+      }
+      router.push(`/inbox?c=${json.conversation_id}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   function openMarkPaid(lead: Lead) {
     setMarking(lead);
@@ -202,7 +239,7 @@ export default function PaymentsPage() {
       !(await confirmDialog({
         title: `Remove ${nameOf(lead)} from Payments?`,
         description:
-          'Their recorded payments move to Trash (you can restore them), and the price, payment record and payment tags are removed. The contact, chats and journey are not touched.',
+          'Their recorded payments move to Trash (you can restore them), and the price, payment record and payment tags are removed. They stop being a customer. The contact, chats and journey are not touched.',
         destructive: true,
         confirmLabel: 'Remove card',
       }))
@@ -234,6 +271,7 @@ export default function PaymentsPage() {
 
   const nameOf = (l: Lead) => l.contact_name || l.contact_phone || t('unknown');
   const stats = data?.stats;
+  const canManage = !!data?.can_manage;
   const conversion = useMemo(() => {
     if (!stats) return null;
     const total = stats.paid + stats.pending + stats.receipt + stats.closed;
@@ -260,14 +298,20 @@ export default function PaymentsPage() {
           </div>
           <p className="mt-1 text-sm text-muted-foreground">{t('subtitle')}</p>
         </div>
-        <div className="flex items-center gap-2">
-          {canManageMembers && (
+        <div className="flex flex-wrap items-center gap-2">
+          {canSendMessages && (
+            <Button size="sm" onClick={() => setAdding(true)}>
+              <UserPlus className="h-3.5 w-3.5" />
+              Add contact
+            </Button>
+          )}
+          {canManage && (
             <a href="/api/payments/export" download className={buttonVariants({ variant: 'outline', size: 'sm' })}>
               <Download className="h-3.5 w-3.5" />
               Export CSV
             </a>
           )}
-          {canManageMembers && <TrashButton kind="payment" onRestored={() => void load()} />}
+          {canManage && <TrashButton kind="payment" canPurge={canManageMembers} onRestored={() => void load()} />}
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
             {t('refresh')}
@@ -430,7 +474,16 @@ export default function PaymentsPage() {
                       </div>
                     )}
                     <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-                      {data.show_callers && <p>{t('callerLine', { name: l.caller_name || t('unassigned') })}</p>}
+                      {data.show_callers && l.caller_id && <p>{t('callerLine', { name: l.caller_name || t('unassigned') })}</p>}
+                      {canAssign && data.show_callers && !l.caller_id && (
+                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                          <p className="mb-1 font-medium text-amber-700 dark:text-amber-400">No caller yet, so no caller can see this lead.</p>
+                          <AssignedCaller contactId={l.contact_id} callerId={null} onChanged={() => void load()} />
+                        </div>
+                      )}
+                      {!l.link_sent_at && !l.receipt_at && l.status === 'pending' && l.added_at && (
+                        <p>Added to Payments {formatDistanceToNow(new Date(l.added_at), { addSuffix: true })}</p>
+                      )}
                       {l.status === 'receipt' && l.receipt_at && (
                         <div className="text-sky-700 dark:text-sky-400">
                           <p className="font-medium">
@@ -521,6 +574,12 @@ export default function PaymentsPage() {
                       </TooltipContent>
                     </Tooltip>
                   )}
+                  {canSendMessages && (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void openChat(l)}>
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Open chat
+                    </Button>
+                  )}
                   {l.contact_phone && (
                     <a href={`tel:${l.contact_phone}`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
                       <PhoneOutgoing className="h-3.5 w-3.5" />
@@ -535,8 +594,8 @@ export default function PaymentsPage() {
                       </Button>
                     </Hint>
                   )}
-                  {canManageMembers && (
-                    <Hint text="Admins: remove this card from Payments. Its payments go to Trash (restorable); the contact, chats and journey stay.">
+                  {canManage && (
+                    <Hint text="Remove this card from Payments. Its payments go to Trash (restorable); the contact, chats and journey stay.">
                       <Button
                         size="sm"
                         variant="ghost"
@@ -566,9 +625,21 @@ export default function PaymentsPage() {
       <PaymentLedgerSheet
         contactId={ledgerFor}
         canEdit={canSendMessages}
-        canDelete={canManageMembers}
+        canDelete={canManage}
         onClose={() => setLedgerFor(null)}
         onChanged={() => void load()}
+      />
+
+      <AddPaymentLead
+        open={adding}
+        onOpenChange={setAdding}
+        pickCaller={canAssign && !!data?.show_callers}
+        usualPrice={data?.usual_price ?? null}
+        currency={stats?.currency ?? 'INR'}
+        onAdded={(id) => {
+          void load();
+          setLedgerFor(id);
+        }}
       />
 
       {/* Mark as paid */}

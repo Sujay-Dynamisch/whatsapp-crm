@@ -1,11 +1,12 @@
 // ============================================================
-// Trash (migration 100): admin-only delete with restore.
+// Trash (migration 100): delete with restore. Admins; callers can delete
+// and restore payments of their own leads.
 //
 // Deleting a callback request or a payment entry copies it (and, for a
 // callback, its timeline) into trash_items and then removes it. An admin
 // can restore it exactly as it was (same id) or delete it forever.
 // All functions use the service-role client; callers must have checked
-// the admin role first.
+// the role (and, for a caller, the lead) first.
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -83,7 +84,7 @@ export async function trashPayment(db: SupabaseClient, args: { accountId: string
   if (error) throw new Error(error.message);
 }
 
-export async function listTrash(db: SupabaseClient, accountId: string, kind: TrashKind) {
+export async function listTrash(db: SupabaseClient, accountId: string, kind: TrashKind, limit = 200) {
   const { data, error } = await db
     .from('trash_items')
     .select('id, kind, record_id, contact_id, label, deleted_by, deleted_at')
@@ -91,7 +92,7 @@ export async function listTrash(db: SupabaseClient, accountId: string, kind: Tra
     .eq('kind', kind)
     .is('restored_at', null)
     .order('deleted_at', { ascending: false })
-    .limit(200);
+    .limit(limit);
   if (error) throw new Error(error.message);
   const ids = [...new Set((data ?? []).map((d) => d.deleted_by as string).filter(Boolean))];
   const { data: people } = ids.length ? await db.from('profiles').select('user_id, full_name').in('user_id', ids) : { data: [] };

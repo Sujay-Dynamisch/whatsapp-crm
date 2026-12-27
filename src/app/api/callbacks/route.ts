@@ -45,7 +45,8 @@ async function withNames(supabase: Awaited<ReturnType<typeof getCurrentAccount>>
   };
   // Numbers not on WhatsApp (not-on-whatsapp.ts): the card says "call only".
   // Sent a payment screenshot (payments/screenshot.ts): "verify the payment".
-  const [noWa, paidShot] = await Promise.all([tagged(NOT_ON_WHATSAPP_TAG), tagged(PAYMENT_SCREENSHOT_TAG)]);
+  // … until the payment is recorded (the "customer" tag, 104).
+  const [noWa, paidShot, customer] = await Promise.all([tagged(NOT_ON_WHATSAPP_TAG), tagged(PAYMENT_SCREENSHOT_TAG), tagged('customer')]);
   return rows.map((r) => {
     const c = (Array.isArray(r.contacts) ? r.contacts[0] : r.contacts) as { name?: string; phone?: string } | null;
     return {
@@ -58,7 +59,7 @@ async function withNames(supabase: Awaited<ReturnType<typeof getCurrentAccount>>
       contact_name: c?.name ?? null,
       contact_phone: c?.phone ?? null,
       not_on_whatsapp: noWa.has(r.contact_id as string),
-      payment_screenshot: paidShot.has(r.contact_id as string),
+      payment_screenshot: paidShot.has(r.contact_id as string) && !customer.has(r.contact_id as string),
       caller_name: r.assigned_caller_id ? callerNames.get(r.assigned_caller_id) ?? null : null,
       note_by_name: r.note_by ? callerNames.get(r.note_by) ?? null : null,
     };

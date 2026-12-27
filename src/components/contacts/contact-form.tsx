@@ -27,6 +27,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, AlertTriangle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { CallerSelect } from '@/components/contacts/caller-select';
 
 interface ContactFormProps {
   open: boolean;
@@ -49,7 +50,10 @@ export function ContactForm({
 }: ContactFormProps) {
   const t = useTranslations('Contacts.form');
   const supabase = createClient();
-  const { accountId } = useAuth();
+  const { accountId, can, hasFeature } = useAuth();
+  // A lead without a caller is invisible to every caller: admins pick one here.
+  const pickCaller = !contact && hasFeature('caller_management') && can('callers', 'edit');
+  const [callerId, setCallerId] = useState('');
   const isEdit = !!contact;
 
   const [name, setName] = useState('');
@@ -79,6 +83,7 @@ export function ContactForm({
       setCompany(contact?.company ?? '');
       setSelectedTagIds(contactTags.map((ct) => ct.tag_id));
       setDupMatch(null);
+      setCallerId('');
       fetchTags();
     }
   }, [open, contact]);
@@ -175,9 +180,12 @@ export function ContactForm({
           .eq('id', contactId);
         if (error) throw error;
       } else {
+        // A caller's own additions are their leads (086 hides unowned ones from them).
+        const { data: isCaller } = await supabase.rpc('my_caller_restricted');
         const { data, error } = await supabase
           .from('contacts')
           .insert({
+            ...(isCaller === true ? { assigned_caller_id: user.id } : {}),
             user_id: user.id,
             account_id: accountId,
             name: name.trim() || null,
@@ -189,6 +197,14 @@ export function ContactForm({
           .single();
         if (error) throw error;
         contactId = data.id;
+        if (pickCaller && callerId) {
+          const res = await fetch('/api/callers/reassign', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contactId, toCallerId: callerId }),
+          });
+          if (!res.ok) toast.error('The contact was added, but the caller could not be set. Open the contact to choose one.');
+        }
       }
 
       // Sync tags
@@ -374,6 +390,16 @@ export function ContactForm({
               </div>
             )}
           </div>
+
+          {pickCaller && (
+            <div className="space-y-2">
+              <Label htmlFor="cf-caller" className="text-muted-foreground">
+                Caller
+              </Label>
+              <CallerSelect id="cf-caller" value={callerId} onChange={setCallerId} />
+              {!callerId && <p className="text-xs text-muted-foreground">Without a caller, only admins can see this contact.</p>}
+            </div>
+          )}
 
           <DialogFooter className="bg-popover border-border">
             <Button

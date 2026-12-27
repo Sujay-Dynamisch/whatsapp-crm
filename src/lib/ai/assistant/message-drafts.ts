@@ -10,7 +10,7 @@ import { sendBlocks, SEND_BLOCK_TEXT } from '@/lib/contacts/send-block';
 import { windowOpen } from '@/lib/whatsapp/window';
 
 import { pickGeneralTemplate, type GeneralTemplate, type TemplateRow } from './general-template';
-import { memberNames, type Ctx } from './tools';
+import { memberNames, similarLeads, type Ctx } from './tools';
 
 export const MAX_DRAFTS = 5;
 /** WhatsApp's limit for one text message. */
@@ -88,7 +88,10 @@ export async function buildDrafts(ctx: Ctx, requests: SendRequest[]): Promise<{ 
         if (ctx.callerId) q = q.eq('assigned_caller_id', ctx.callerId);
         const { data, error } = await q.order('created_at', { ascending: false }).limit(MAX_PEOPLE + 1);
         if (error) throw new Error(error.message);
-        const found = data ?? [];
+        const exact = data ?? [];
+        // Misspelled name: offer the closest leads; the user checks the card before sending.
+        const found = exact.length || look.column === 'phone' ? exact : await similarLeads(ctx, r.to, MAX_PEOPLE);
+        const guessed = !exact.length && found.length > 0;
         if (!found.length) {
           return { notes: [`No lead found for "${r.to}"${ctx.callerId ? ' in your leads' : ''}. Nothing was sent.`] };
         }
@@ -123,7 +126,9 @@ export async function buildDrafts(ctx: Ctx, requests: SendRequest[]): Promise<{ 
               };
             }),
           },
-          notes: found.length > MAX_PEOPLE ? [`More leads match "${r.to}" than shown. Give the phone number if the right one is missing.`] : [],
+          notes: guessed
+            ? [`Nobody is called exactly "${r.to}". The closest name is shown: check it is the right person before you send.`]
+            : found.length > MAX_PEOPLE ? [`More leads match "${r.to}" than shown. Give the phone number if the right one is missing.`] : [],
         };
       } catch (err) {
         console.error('[ai/assistant] message draft failed:', err);

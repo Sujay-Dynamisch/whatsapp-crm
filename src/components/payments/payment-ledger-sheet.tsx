@@ -123,7 +123,7 @@ export function PaymentLedgerSheet({
 }: {
   contactId: string | null;
   canEdit: boolean;
-  /** Admins only (100): deleted payments go to the Trash. */
+  /** Admins, and callers for their own leads: deleted payments go to the Trash. */
   canDelete?: boolean;
   onClose: () => void;
   onChanged: () => void;
@@ -369,7 +369,7 @@ export function PaymentLedgerSheet({
                                     onClick={async () => {
                                       const ok = await confirmDialog({
                                         title: `Delete the ${money(p.amount)} payment?`,
-                                        description: 'It moves to the Trash and the balance is recalculated. An admin can restore it from the Trash.',
+                                        description: 'It moves to the Trash and the balance is recalculated. It can be restored from the Trash.',
                                         confirmLabel: 'Move to Trash',
                                         destructive: true,
                                       });

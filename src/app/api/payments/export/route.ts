@@ -1,14 +1,15 @@
 // ============================================================
-// GET /api/payments/export   (admins / owners)
-// CSV of every recorded payment across all callers (migration 095),
+// GET /api/payments/export   (admins: every lead; callers: their own)
+// CSV of every recorded payment (migration 095),
 // one row per payment, plus leads with a price but nothing paid yet and
 // leads whose WhatsApp payment receipt still has to be verified.
 // ============================================================
 
 import { NextResponse } from 'next/server';
 
-import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { ForbiddenError, getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { paymentControl } from '@/lib/payments/access';
 import { loadTracking, tagIdsByName } from '@/lib/payments/tracking';
 import { PAYMENT_SCREENSHOT_TAG } from '@/lib/payments/screenshot';
 import { paymentStatus } from '@/lib/payments/status';
@@ -25,10 +26,14 @@ function csvCell(v: unknown): string {
 
 export async function GET() {
   try {
-    const { supabase, accountId } = await requireRole('admin');
+    const ctx = await getCurrentAccount();
+    const { supabase, accountId } = ctx;
+    const control = await paymentControl(ctx);
+    if (!control) throw new ForbiddenError();
     const tracking = await loadTracking(supabase, accountId);
     if (!tracking) return NextResponse.json({ error: 'not_enabled' }, { status: 404 });
-    const db = supabaseAdmin();
+    // Callers read through RLS: only their own leads' rows come back.
+    const db = control === 'all' ? supabaseAdmin() : supabase;
 
     // Every row — one API request returns at most 1000 (fetchAll pages).
     const tagIds = await tagIdsByName(db, accountId, [tracking.paid_tag, tracking.closed_tag, PAYMENT_SCREENSHOT_TAG]);
