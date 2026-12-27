@@ -2,7 +2,7 @@
 // DELETE /api/payments/[contactId]/card   — admins only
 // Removes a lead's card from the Payments page: every ledger payment goes
 // to the trash (restorable from Payments → Trash), and the payment record,
-// price/plan and the payment tags (link sent / paid / closed) are removed.
+// price/plan and the payment tags (link sent / paid / closed / receipt) are removed.
 // The contact, chats, journeys, callbacks and the customer / conversion
 // stay — this only clears Payments (same as deleting single payments).
 // ============================================================
@@ -12,6 +12,7 @@ import { NextResponse } from 'next/server';
 import { toErrorResponse } from '@/lib/auth/account';
 import { hasMinRole } from '@/lib/auth/roles';
 import { guard } from '@/lib/payments/ledger-api';
+import { PAYMENT_SCREENSHOT_TAG } from '@/lib/payments/screenshot';
 import { tagIdsByName } from '@/lib/payments/tracking';
 import { trashPayment } from '@/lib/trash/server';
 
@@ -34,7 +35,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
     await db.from('payment_records').delete().eq('account_id', accountId).eq('contact_id', contactId);
     await db.from('payment_plans').delete().eq('account_id', accountId).eq('contact_id', contactId);
-    const tags = await tagIdsByName(db, accountId, [tracking.pending_tag, tracking.paid_tag, tracking.closed_tag]);
+    const tags = await tagIdsByName(db, accountId, [tracking.pending_tag, tracking.paid_tag, tracking.closed_tag, PAYMENT_SCREENSHOT_TAG]);
     const tagIds = [...tags.values()];
     if (tagIds.length) await db.from('contact_tags').delete().eq('contact_id', contactId).in('tag_id', tagIds);
 

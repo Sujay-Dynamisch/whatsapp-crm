@@ -2570,7 +2570,7 @@
   },
   "Payments": {
     "title": "Pagos",
-    "subtitle": "Leads que recibieron el enlace de pago. Marca quién pagó: sus recordatorios se detienen solos.",
+    "subtitle": "Leads que recibieron el enlace de pago o enviaron un comprobante. Registra quién pagó: sus recordatorios se detienen solos.",
     "refresh": "Actualizar",
     "statPending": "Esperando pago",
     "statPaid": "Pagados",
@@ -2581,28 +2581,36 @@
     "clearSearch": "Borrar búsqueda",
     "filter": {
       "pending": "Sin pagar",
+      "receipt": "Comprobante por verificar",
       "paid": "Pagados",
       "closed": "No continúan",
       "all": "Todos"
     },
     "status": {
       "pending": "Sin pagar",
+      "receipt": "Comprobante por verificar",
       "paid": "Pagado",
       "closed": "No continúa"
     },
     "empty": {
       "pending": "Nadie está pendiente de pago",
+      "receipt": "No hay comprobantes por verificar",
       "paid": "Aún no hay pagos marcados",
       "closed": "Nadie ha rechazado",
       "all": "Aún no hay leads con enlace de pago"
     },
     "noResults": "Nadie coincide con la búsqueda",
-    "emptyHint": "Los leads aparecen aquí cuando el journey les envía el enlace de pago (etiqueta payment_link_sent).",
+    "emptyHint": "Los leads aparecen aquí cuando reciben el enlace de pago (etiqueta payment_link_sent) o envían un comprobante por WhatsApp.",
     "unknown": "Contacto desconocido",
     "copy": "Copiar número",
     "copied": "Número copiado",
     "call": "Llamar",
     "linkSent": "Enlace de pago enviado {when}",
+    "receiptLine": "Comprobante recibido {when}: confirma que llegó el dinero y regístralo",
+    "recordReceipt": "Verificar y registrar pago",
+    "callerLine": "Agente: {name}",
+    "unassigned": "Sin asignar",
+    "allCallers": "Todos los agentes",
     "paidLine": "Pagó {amount} · {method} · {when}",
     "amountUnknown": "importe no indicado",
     "remindersActive": "Recordatorios de pago activos · próximo mensaje {when}",

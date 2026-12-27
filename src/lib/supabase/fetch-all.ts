@@ -1,3 +1,5 @@
+import { chunk } from '@/lib/supabase/paged-query';
+
 /**
  * Read every row of a query, 1000 at a time.
  *
@@ -12,6 +14,30 @@
  * `max` is a safety stop (default 100 000 rows).
  */
 export const PAGE_ROWS = 1000;
+
+/**
+ * Rows for a list of ids, 100 ids per request, a few requests at a time.
+ *
+ * The ids travel in the URL, which the API echoes back in a response header:
+ * from about 390 ids the header passes Node's 16 KB limit and the whole
+ * request fails. Errors are thrown, never read as "no rows". Each id must
+ * match at most a few rows (one request returns at most 1000).
+ */
+export async function fetchByIds<T>(
+  ids: readonly string[],
+  query: (ids: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const chunks = chunk(ids);
+  const out: T[] = [];
+  for (let i = 0; i < chunks.length; i += 5) {
+    const pages = await Promise.all(chunks.slice(i, i + 5).map((c) => query(c)));
+    for (const { data, error } of pages) {
+      if (error) throw error;
+      out.push(...(data ?? []));
+    }
+  }
+  return out;
+}
 
 export async function fetchAll<T>(
   page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,

@@ -2570,7 +2570,7 @@
   },
   "Payments": {
     "title": "Pagamentos",
-    "subtitle": "Leads que receberam o link de pagamento. Marque quem pagou — os lembretes param automaticamente.",
+    "subtitle": "Leads que receberam o link de pagamento ou enviaram um comprovante. Registre quem pagou — os lembretes param automaticamente.",
     "refresh": "Atualizar",
     "statPending": "Aguardando pagamento",
     "statPaid": "Pagos",
@@ -2581,28 +2581,36 @@
     "clearSearch": "Limpar busca",
     "filter": {
       "pending": "Ainda não pagou",
+      "receipt": "Comprovante a verificar",
       "paid": "Pagos",
       "closed": "Não vão seguir",
       "all": "Todos"
     },
     "status": {
       "pending": "Ainda não pagou",
+      "receipt": "Comprovante a verificar",
       "paid": "Pago",
       "closed": "Não vai seguir"
     },
     "empty": {
       "pending": "Ninguém aguardando pagamento",
+      "receipt": "Nenhum comprovante a verificar",
       "paid": "Nenhum pagamento marcado ainda",
       "closed": "Ninguém recusou",
       "all": "Ainda não há leads com link de pagamento"
     },
     "noResults": "Ninguém corresponde à busca",
-    "emptyHint": "Os leads aparecem aqui quando a jornada envia o link de pagamento (etiqueta payment_link_sent).",
+    "emptyHint": "Os leads aparecem aqui quando recebem o link de pagamento (etiqueta payment_link_sent) ou enviam um comprovante pelo WhatsApp.",
     "unknown": "Contato desconhecido",
     "copy": "Copiar número",
     "copied": "Número copiado",
     "call": "Ligar",
     "linkSent": "Link de pagamento enviado {when}",
+    "receiptLine": "Comprovante recebido {when} — confirme que o dinheiro chegou e registre",
+    "recordReceipt": "Verificar e registrar pagamento",
+    "callerLine": "Atendente: {name}",
+    "unassigned": "Sem responsável",
+    "allCallers": "Todos os atendentes",
     "paidLine": "Pagou {amount} · {method} · {when}",
     "amountUnknown": "valor não informado",
     "remindersActive": "Lembretes de pagamento ativos · próxima mensagem {when}",
