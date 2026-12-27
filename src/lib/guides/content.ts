@@ -352,7 +352,7 @@ export const GUIDES: Record<string, Guide> = {
 
   payments: {
     title: 'Payments',
-    tagline: 'Leads who got the payment link. Record who paid — their payment reminders stop automatically.',
+    tagline: 'Leads who got the payment link or sent a payment receipt. Record who paid — their payment reminders stop automatically.',
     steps: [
       'Find the person (search or tabs).',
       'Full amount received? Click Mark fully paid (hover it to see what it does).',
@@ -364,6 +364,7 @@ export const GUIDES: Record<string, Guide> = {
         title: 'Tabs',
         items: [
           { label: 'Not paid yet', tone: 'amber', text: 'Got the link, has not paid.' },
+          { label: 'Receipt to verify', tone: 'sky', text: 'Sent a payment receipt on WhatsApp, but nobody recorded the payment yet. Check the money arrived, then record it.' },
           { label: 'Paid', tone: 'emerald', text: 'Paid in full or part.' },
           { label: 'Not proceeding', tone: 'muted', text: 'Decided not to buy.' },
           { label: 'All', text: 'Everyone.' },
@@ -383,7 +384,7 @@ export const GUIDES: Record<string, Guide> = {
           { label: 'Waiting for payment', text: 'People with the link who have not paid.' },
           { label: 'Paid', text: 'People who paid.' },
           { label: 'Collected', text: 'Total money recorded.' },
-          { label: 'Paid rate', text: 'Out of everyone who got the link, how many paid.' },
+          { label: 'Paid rate', text: 'Out of everyone on this page, how many paid.' },
         ],
       },
     ],

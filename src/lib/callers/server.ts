@@ -11,7 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ForbiddenError, getCurrentAccount, type AccountContext } from '@/lib/auth/account';
 import { atLeast, callersLevel, parseAccess, type AccessLevel } from '@/lib/auth/permissions';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
-import { fetchAll } from '@/lib/supabase/fetch-all';
+import { fetchAll, fetchByIds } from '@/lib/supabase/fetch-all';
 
 export async function requireCallersAccess(level: AccessLevel): Promise<AccountContext & { admin: SupabaseClient }> {
   const ctx = await getCurrentAccount();
@@ -148,14 +148,9 @@ export async function releasedContacts(db: SupabaseClient, accountId: string): P
   }
   const candidates = [...latest].filter(([, v]) => v.to === null).map(([id]) => id);
   const out = new Map<string, string>();
-  for (let i = 0; i < candidates.length; i += 500) {
-    const { data } = await db
-      .from('contacts')
-      .select('id')
-      .eq('account_id', accountId)
-      .is('assigned_caller_id', null)
-      .in('id', candidates.slice(i, i + 500));
-    for (const c of data ?? []) out.set(c.id as string, latest.get(c.id as string)!.at);
-  }
+  const unassigned = await fetchByIds(candidates, (ids) =>
+    db.from('contacts').select('id').eq('account_id', accountId).is('assigned_caller_id', null).in('id', ids)
+  );
+  for (const c of unassigned) out.set(c.id as string, latest.get(c.id as string)!.at);
   return out;
 }
