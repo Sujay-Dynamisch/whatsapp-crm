@@ -1,16 +1,16 @@
 // ============================================================
-// DELETE /api/payments/[contactId]/card   — admins only
+// DELETE /api/payments/[contactId]/card   — admins, and callers for their own leads
 // Removes a lead's card from the Payments page: every ledger payment goes
 // to the trash (restorable from Payments → Trash), and the payment record,
 // price/plan and the payment tags (link sent / paid / closed / receipt) are removed.
-// The contact, chats, journeys, callbacks and the customer / conversion
-// stay — this only clears Payments (same as deleting single payments).
+// The contact, chats, journeys and callbacks stay. With no payment left the
+// lead stops being a customer (migration 122).
 // ============================================================
 
 import { NextResponse } from 'next/server';
 
 import { toErrorResponse } from '@/lib/auth/account';
-import { hasMinRole } from '@/lib/auth/roles';
+import { paymentControl } from '@/lib/payments/access';
 import { guard } from '@/lib/payments/ledger-api';
 import { PAYMENT_SCREENSHOT_TAG } from '@/lib/payments/screenshot';
 import { tagIdsByName } from '@/lib/payments/tracking';
@@ -21,7 +21,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     const { contactId } = await params;
     const g = await guard(contactId, true);
     if ('error' in g) return g.error;
-    if (!hasMinRole(g.ctx.role, 'admin')) return NextResponse.json({ error: 'Only an admin can remove a payment card' }, { status: 403 });
+    if (!(await paymentControl(g.ctx))) return NextResponse.json({ error: 'You cannot remove payment cards' }, { status: 403 });
     const { db, tracking } = g;
     const { accountId, userId } = g.ctx;
 

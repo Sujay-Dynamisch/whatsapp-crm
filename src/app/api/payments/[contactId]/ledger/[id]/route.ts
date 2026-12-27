@@ -11,7 +11,7 @@ import { toErrorResponse } from '@/lib/auth/account';
 import { UUID_RE } from '@/lib/journeys/api';
 import { reconcileLedger } from '@/lib/payments/ledger';
 import { guard, parsePayment } from '@/lib/payments/ledger-api';
-import { hasMinRole } from '@/lib/auth/roles';
+import { paymentControl } from '@/lib/payments/access';
 import { TrashError, trashPayment } from '@/lib/trash/server';
 
 type Params = { params: Promise<{ contactId: string; id: string }> };
@@ -46,8 +46,8 @@ export async function DELETE(_request: Request, { params }: Params) {
     if (!UUID_RE.test(id)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
     const g = await guard(contactId, true);
     if ('error' in g) return g.error;
-    // Admins only (100); the entry goes to the trash and can be restored.
-    if (!hasMinRole(g.ctx.role, 'admin')) return NextResponse.json({ error: 'Only an admin can delete payments' }, { status: 403 });
+    // Admins, and callers for their own leads (guard); it goes to the trash and can be restored.
+    if (!(await paymentControl(g.ctx))) return NextResponse.json({ error: 'You cannot delete payments' }, { status: 403 });
     try {
       await trashPayment(g.db, { accountId: g.ctx.accountId, userId: g.ctx.userId, contactId, id });
     } catch (err) {

@@ -375,6 +375,13 @@ BEGIN
     RAISE EXCEPTION 'whatsapp_monitor missing or writable by members — migration 118 did not apply';
   END IF;
 
+  -- 122: removing a payment / assigning a caller reaches conversions.
+  IF (SELECT count(*) FROM pg_trigger WHERE tgname IN (
+        'resync_conversion_on_installment_delete', 'resync_conversion_on_record_delete',
+        'resync_conversion_on_paid_tag_delete', 'conversion_gets_first_caller')) <> 4 THEN
+    RAISE EXCEPTION 'payment sync triggers missing — migration 122 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

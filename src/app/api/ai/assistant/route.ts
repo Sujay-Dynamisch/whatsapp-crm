@@ -14,7 +14,8 @@ import {
 } from '@/lib/ai/assistant/access'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
 
-export const maxDuration = 60
+// Up to three model calls (plan, answer, one more look).
+export const maxDuration = 120
 
 const MAX_TURNS = 20
 const MAX_CHARS = 30_000

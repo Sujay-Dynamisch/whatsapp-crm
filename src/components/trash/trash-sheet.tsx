@@ -1,6 +1,6 @@
 'use client';
 
-// Admin-only Trash (migration 100): deleted callback requests or payment
+// Trash (migration 100): deleted callback requests or payment
 // entries, with Restore and Delete forever.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -19,7 +19,16 @@ interface Item {
   deleted_by_name: string | null;
 }
 
-export function TrashButton({ kind, onRestored }: { kind: 'callback' | 'payment'; onRestored: () => void }) {
+export function TrashButton({
+  kind,
+  onRestored,
+  canPurge = true,
+}: {
+  kind: 'callback' | 'payment';
+  onRestored: () => void;
+  /** Delete forever: admins only. */
+  canPurge?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -78,7 +87,7 @@ export function TrashButton({ kind, onRestored }: { kind: 'callback' | 'payment'
             <SheetTitle className="flex items-center gap-2">
               <Trash2 className="h-4 w-4 text-rose-500" /> Trash — {what}
             </SheetTitle>
-            <SheetDescription>Deleted {what}. Only admins can see this. Restore puts an item back exactly as it was.</SheetDescription>
+            <SheetDescription>Deleted {what}. {canPurge ? '' : 'Only your own leads are shown. '}Restore puts an item back exactly as it was.</SheetDescription>
           </SheetHeader>
           <div className="p-5">
             {items === null ? (
@@ -101,10 +110,12 @@ export function TrashButton({ kind, onRestored }: { kind: 'callback' | 'payment'
                         {busy === it.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
                         Restore
                       </Button>
-                      <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busy === it.id} onClick={() => void act(it, 'DELETE')}>
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Delete forever
-                      </Button>
+                      {canPurge && (
+                        <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busy === it.id} onClick={() => void act(it, 'DELETE')}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete forever
+                        </Button>
+                      )}
                     </div>
                   </li>
                 ))}

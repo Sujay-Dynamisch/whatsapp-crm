@@ -19,6 +19,7 @@ import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { UUID_RE } from '@/lib/journeys/api';
 import { ensureTag, loadTracking, stopRunsExitingOnTag, tagIdsByName } from '@/lib/payments/tracking';
 import { isScopedCaller } from '@/lib/callers/scope';
+import { paymentControl } from '@/lib/payments/access';
 import { isSuccessfulPaymentReceipt, PAYMENT_SCREENSHOT_TAG } from '@/lib/payments/screenshot';
 import { paymentStatus, type PaymentStatus } from '@/lib/payments/status';
 import { fetchAll, fetchByIds } from '@/lib/supabase/fetch-all';
@@ -31,13 +32,17 @@ interface Lead {
   link_sent_at: string | null;
   /** Sent a payment receipt on WhatsApp (payment_screenshot tag). */
   receipt_at: string | null;
+  /** Price set (or added by hand) in Payments. */
+  added_at: string | null;
   paid_at: string | null;
   amount: number | null;
   method: string | null;
   note: string | null;
 }
 
-const sortDate = (l: Lead) => (l.status === 'paid' ? l.paid_at : l.status === 'receipt' ? l.receipt_at : (l.link_sent_at ?? l.receipt_at));
+type PlanRow = { contact_id: string; total_price: number; plan: string; created_at: string };
+
+const sortDate = (l: Lead) => (l.status === 'paid' ? l.paid_at : l.status === 'receipt' ? l.receipt_at : (l.link_sent_at ?? l.receipt_at ?? l.added_at));
 
 /** What the latest receipt says ("₹1,000 paid to … on …"). Only a help for checking: a failure leaves it out. */
 async function loadReceiptText(db: SupabaseClient, contactIds: string[]): Promise<Map<string, string>> {
@@ -67,7 +72,8 @@ async function loadReceiptText(db: SupabaseClient, contactIds: string[]): Promis
 
 export async function GET(request: Request) {
   try {
-    const { supabase, accountId } = await getCurrentAccount();
+    const ctx = await getCurrentAccount();
+    const { supabase, accountId } = ctx;
     const tracking = await loadTracking(supabase, accountId);
     if (!tracking) return NextResponse.json({ error: 'not_enabled' }, { status: 404 });
 
@@ -85,7 +91,7 @@ export async function GET(request: Request) {
     const tagIds = [pendingId, paidId, closedId, receiptId].filter((x): x is string => !!x);
 
     // Every row (the API caps one request at 1000 — fetchAll pages).
-    const [linkRows, recordRows, installmentRows] = await Promise.all([
+    const [linkRows, recordRows, installmentRows, planRows] = await Promise.all([
       tagIds.length
         ? fetchAll((from, to) =>
             supabase.from('contact_tags').select('contact_id, tag_id, created_at').in('tag_id', tagIds).order('contact_id').order('tag_id').range(from, to)
@@ -98,6 +104,10 @@ export async function GET(request: Request) {
       fetchAll((from, to) =>
         supabase.from('payment_installments').select('contact_id, amount, paid_on, created_at').eq('account_id', accountId).order('id').range(from, to)
       ),
+      // A price makes a lead part of Payments, link or no link (added by hand).
+      fetchAll((from, to) =>
+        supabase.from('payment_plans').select('contact_id, total_price, plan, created_at').eq('account_id', accountId).order('contact_id').range(from, to)
+      ),
     ]);
     const links = { data: linkRows };
     const records = { data: recordRows };
@@ -106,7 +116,7 @@ export async function GET(request: Request) {
     const lead = (id: string) => {
       let r = leads.get(id);
       if (!r) {
-        r = { contact_id: id, status: 'pending', link_sent_at: null, receipt_at: null, paid_at: null, amount: null, method: null, note: null };
+        r = { contact_id: id, status: 'pending', link_sent_at: null, receipt_at: null, added_at: null, paid_at: null, amount: null, method: null, note: null };
         leads.set(id, r);
       }
       return r;
@@ -128,6 +138,7 @@ export async function GET(request: Request) {
       paidSet.add(rec.contact_id);
       Object.assign(r, { paid_at: rec.paid_at, amount: rec.amount, method: rec.method, note: rec.note });
     }
+    for (const x of planRows as PlanRow[]) lead(x.contact_id).added_at = x.created_at;
     // Any money received (advance, part or full) → Paid tab; "Part paid" shows
     // from the balance. The paid TAG still means fully paid (journeys stop on it).
     const fullyPaid = new Set(paidSet); // paid tag / record = fully paid
@@ -146,30 +157,28 @@ export async function GET(request: Request) {
     }
     for (const [id, r] of leads) {
       r.status = paymentStatus({ paid: paidSet.has(id), receiptAt: r.receipt_at, closedAt: closedAt.get(id) ?? null });
-      // Closed leads only matter here if they got the payment link or sent a receipt.
-      if (r.status === 'closed' && !r.link_sent_at && !r.receipt_at) leads.delete(id);
+      // Closed leads only matter here if they got the payment link, a price or sent a receipt.
+      if (r.status === 'closed' && !r.link_sent_at && !r.receipt_at && !r.added_at) leads.delete(id);
     }
 
     // Contact details + whether a journey is still sending them messages.
     const contactIds = [...leads.keys()];
     type ContactRow = { id: string; name: string | null; phone: string | null; assigned_caller_id: string | null };
-    type PlanRow = { contact_id: string; total_price: number; plan: string };
     const receiptIds = contactIds.filter((id) => leads.get(id)!.status === 'receipt');
-    const [contactRows, runRows, planRows, receiptText, scoped] = await Promise.all([
+    const [contactRows, runRows, receiptText, scoped, control] = await Promise.all([
       fetchByIds<ContactRow>(contactIds, (c) =>
         supabase.from('contacts').select('id, name, phone, assigned_caller_id').eq('account_id', accountId).in('id', c)
       ),
       fetchByIds<{ contact_id: string; next_run_at: string | null }>(contactIds, (c) =>
         supabase.from('journey_enrollments').select('contact_id, next_run_at').eq('account_id', accountId).eq('status', 'waiting').in('contact_id', c)
       ),
-      // Payment ledger (095): price and type (amount received: gotSoFar above).
-      fetchByIds<PlanRow>(contactIds, (c) => supabase.from('payment_plans').select('contact_id, total_price, plan').in('contact_id', c)),
       loadReceiptText(supabase, receiptIds),
       isScopedCaller(supabase),
+      paymentControl(ctx),
     ]);
     const contacts = new Map(contactRows.map((c) => [c.id, c]));
     const running = new Map(runRows.map((e) => [e.contact_id, e.next_run_at]));
-    const plans = new Map(planRows.map((x) => [x.contact_id, { total: Number(x.total_price), plan: x.plan }]));
+    const plans = new Map((planRows as PlanRow[]).map((x) => [x.contact_id, { total: Number(x.total_price), plan: x.plan }]));
 
     // Lead owners, for people who see more than their own leads.
     const callerName = new Map<string, string>();
@@ -240,7 +249,11 @@ export async function GET(request: Request) {
       .slice(0, 5000);
 
     const callers = [...callerName].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-    return NextResponse.json({ leads: list, stats, callers, show_callers: !scoped });
+    // The usual price, to prefill "Add contact".
+    const prices = new Map<number, number>();
+    for (const x of plans.values()) prices.set(x.total, (prices.get(x.total) ?? 0) + 1);
+    const usual = [...prices].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return NextResponse.json({ leads: list, stats, callers, show_callers: !scoped, can_manage: !!control, usual_price: usual });
   } catch (error) {
     return toErrorResponse(error);
   }

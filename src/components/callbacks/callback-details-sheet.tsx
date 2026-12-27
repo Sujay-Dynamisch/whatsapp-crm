@@ -192,6 +192,7 @@ export function CallbackDetailsSheet({
                       <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">Priority</span>
                     )}
                     {r.tags.some((t) => t.name.toLowerCase() === 'payment_screenshot') &&
+                      !r.tags.some((t) => t.name.toLowerCase() === 'customer') &&
                       (r.request.conversation_id ? (
                         <Hint text="They sent a payment screenshot on WhatsApp. Open the chat to check it, then record the payment.">
                           <Link

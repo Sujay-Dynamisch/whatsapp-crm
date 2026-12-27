@@ -4,7 +4,8 @@
 // Step 1 asks the model for a JSON plan: answer directly, ask the admin a
 // clarifying question with tap-able options, or call up to 3 read-only
 // data tools (tools.ts). Step 2 (only when tools ran) turns the results into
-// a short answer. Tables and numbers come from the database, never from
+// a short answer, or looks once more when a tool failed, found nothing or
+// more data is needed. Misspelled tags and names are matched in fuzzy.ts. Tables and numbers come from the database, never from
 // the model, so they can't be made up.
 //
 // WhatsApp messages: the model can only ask for one ("send"). The reply
@@ -25,7 +26,7 @@ import {
   type MessageDraft,
   type SendRequest,
 } from './message-drafts';
-import { TOOL_DOCS, ToolInputError, memberNames, runTool, type Ctx, type DataTable, type Stat, type ToolCall } from './tools';
+import { TOOL_DOCS, ToolInputError, memberNames, runTool, tagNames, type Ctx, type DataTable, type Stat, type ToolCall } from './tools';
 
 export interface AssistantAsk {
   question: string;
@@ -92,44 +93,71 @@ const SEND_RULES = `What you can and can't do:
 - For more than ${MAX_DRAFTS} leads, tell them to use the Broadcasts page.
 - NEVER say or imply that a message was sent, or that anything was done, unless the chat has an "${SENT_MARK}" line for it. Never write app notes yourself.`;
 
-function planPrompt(callers: string[], tzOffsetMin: number, callerName?: string): string {
+const UNDERSTAND = `Understanding the user:
+- People type fast. Expect spelling mistakes, repeated or missing words, no underscores, and Hindi / Hinglish ("aaj ke paid leads dikhao"). Work out what they mean from the tags, callers and tools here, and act on it.
+- Never say that a tag, person or list doesn't exist because of how it was typed. Take the closest one and say in a few words what you understood.
+- Example: "give me list of list of not on whatsap" → {"tool": "leads", "args": {"tags": ["not_on_whatsapp"]}}. "nehas leads who dint pick" → {"tool": "leads", "args": {"caller": "Neha", "status": "no_answer"}}. "who still owe money" → {"tool": "payments", "args": {"status": "part_paid"}}.
+- Mind the word "not": "not paid" is the opposite of "paid". For "has no such tag" use without_tags.
+- A short follow-up ("only yesterday", "and Purvi?", "same for paid") keeps the filters of the question before it.
+- Answer in the language the user writes in.`;
+
+const accountWords = (callers: string[], tags: string[], isCaller: boolean) =>
+  [
+    ...(isCaller ? [] : [`Callers in this account: ${callers.length ? callers.join(', ') : 'none'}.`]),
+    `Tags in this account: ${tags.length ? tags.slice(0, 100).join(', ') : 'none'}.`,
+  ].join('\n');
+
+function planPrompt(callers: string[], tags: string[], tzOffsetMin: number, callerName?: string): string {
   const who = callerName
     ? `talking to ${callerName}, a caller (sales person). They can only see THEIR OWN assigned leads and payments — the data tools are automatically limited to them, so never pass another caller's name and don't offer broadcast results`
     : 'talking to the business admin';
   return `You are the AI assistant inside a WhatsApp CRM, ${who}. Today is ${today(tzOffsetMin)}.
-Help with their CRM data (leads, callers, payments, broadcasts) and anything else they ask (writing messages, ideas, reading files they attach).
+Help with their CRM data (leads, tags, callers, calls, payments, broadcasts) and anything else they ask (writing messages, ideas, reading files they attach).
 
 Reply with ONE JSON object and nothing else:
 {"ask": null, "calls": [], "send": [], "text": "", "suggestions": []}
 
 - "calls": data tools to run when the answer needs their data (max ${MAX_CALLS}). Each: {"tool": "<name>", "args": {...}}. Never make up numbers or names — use a tool.
-- "ask": when the request is unclear AND a guess could give the wrong data or action, ask ONE short question with 2-4 short tap-able options: {"question": "...", "options": ["...", "..."]}. Then leave calls empty. Don't ask when a sensible default exists (e.g. "this month", all callers).
+- "ask": when two meanings are equally likely AND a guess could give the wrong data or action, ask ONE short question with 2-4 short tap-able options: {"question": "...", "options": ["...", "..."]}. Then leave calls empty. Don't ask when a sensible default exists (e.g. "this month", all callers).
 - "text": your answer in short, friendly Markdown when no tool is needed (headings, **bold**, lists welcome). Leave empty when you call tools.
 - "send": WhatsApp messages to prepare (rules below). If you must look up who to message first, call the tool now; you can fill "send" after you see the results.
 - "suggestions": up to 3 short follow-up questions the admin might tap next.
+
+${UNDERSTAND}
 
 ${SEND_RULES}
 
 Data tools:
 ${TOOL_DOCS}
 
-${callerName ? '' : `Callers in this account: ${callers.length ? callers.join(', ') : 'none'}.`}
+${accountWords(callers, tags, Boolean(callerName))}
 Dates: convert "this week", "last month", "yesterday" etc. to YYYY-MM-DD yourself.`;
 }
 
-const ANSWER_PROMPT = `You are the AI assistant inside a WhatsApp CRM. The data tools you asked for have run; their results are below.
-Write the answer for the admin in short, friendly Markdown: the key numbers and 1-3 useful insights. The full tables and number cards are shown under your answer (with CSV / PDF download), so do not repeat the rows. Never invent numbers that are not in the results.
+const answerPrompt = (again: string | null) => `You are the AI assistant inside a WhatsApp CRM. The data tools you asked for have run; their results are below.
+Write the answer for the user, in the language they write in, in short, friendly Markdown: the key numbers and 1-3 useful insights. The full tables and number cards are shown under your answer (with CSV / PDF download), so do not repeat the rows. Never invent numbers that are not in the results. If a result has a NOTE, tell the user in a few words what was understood.
+${
+  again
+    ? `
+If a tool failed, found nothing because of a wrong filter, or you need one more look to answer, fill "calls" (max ${MAX_CALLS}, same format) instead of "text": fix the arguments and it runs once more. Don't repeat a call that already worked. A true "0 found" is an answer: say it.
 
+${again}
+`
+    : '\nNo more tools can run: answer from what is here, and say plainly what could not be found.\n'
+}
 ${SEND_RULES}
 
-Reply with ONE JSON object and nothing else: {"text": "...", "ask": null, "send": [], "suggestions": ["up to 3 short follow-up questions"]}`;
+Reply with ONE JSON object and nothing else: {"text": "...", "ask": null, "calls": [], "send": [], "suggestions": ["up to 3 short follow-up questions"]}`;
 
-function describeResults(results: { call: ToolCall; table?: DataTable; stats?: Stat[]; error?: string }[]): string {
+type Result = { call: ToolCall; table?: DataTable; stats?: Stat[]; note?: string; error?: string };
+
+function describeResults(results: Result[]): string {
   return results
-    .map(({ call, table, stats, error }) => {
+    .map(({ call, table, stats, note, error }) => {
       const head = `Tool ${call.tool} ${JSON.stringify(call.args ?? {})}`;
       if (error) return `${head}\nERROR: ${error}`;
       const parts = [head];
+      if (note) parts.push(`NOTE: ${note}`);
       if (stats) parts.push(stats.map((s) => `${s.label}: ${s.value}${s.hint ? ` (${s.hint})` : ''}`).join('\n'));
       if (table) {
         parts.push(`Table "${table.title}": ${table.total} rows matched${table.total > table.rows.length ? ` (showing ${table.rows.length})` : ''}.`);
@@ -142,12 +170,16 @@ function describeResults(results: { call: ToolCall; table?: DataTable; stats?: S
 
 export async function runAssistant(args: { config: AiConfig; ctx: Ctx; messages: ChatMessage[] }): Promise<AssistantReply> {
   const { config, ctx, messages } = args;
-  const names = await memberNames(ctx);
-  const { data: callerRows } = await ctx.db.from('callers').select('user_id').eq('account_id', ctx.accountId);
+  const [names, { data: callerRows }, tags] = await Promise.all([
+    memberNames(ctx),
+    ctx.db.from('callers').select('user_id').eq('account_id', ctx.accountId),
+    // Only helps the model; the tools read the tags themselves.
+    tagNames(ctx).catch(() => [] as string[]),
+  ]);
   const callerNames = (callerRows ?? []).map((c) => names.get(c.user_id as string)).filter((n): n is string => !!n);
   const me = ctx.callerId ? (names.get(ctx.callerId) ?? 'the caller') : undefined;
 
-  const first = await generateReply({ config, systemPrompt: planPrompt(callerNames, ctx.tzOffsetMin, me), messages, raw: true });
+  const first = await generateReply({ config, systemPrompt: planPrompt(callerNames, tags, ctx.tzOffsetMin, me), messages, raw: true });
   const plan = parsePlan(first.text);
   if (plan.ask || plan.calls.length === 0) {
     // After a real send, "it was sent" can be a plain fact.
@@ -155,26 +187,37 @@ export async function runAssistant(args: { config: AiConfig; ctx: Ctx; messages:
     return { ask: plan.ask, suggestions: plan.suggestions, tables: [], stats: [], ...(await withDrafts(ctx, plan.text, plan.send, sentBefore)) };
   }
 
-  type Result = { call: ToolCall; table?: DataTable; stats?: Stat[]; error?: string };
-  const results: Result[] = await Promise.all(
-    plan.calls.map(async (call): Promise<Result> => {
-      try {
-        return { call, ...(await runTool(ctx, call)) };
-      } catch (err) {
-        if (!(err instanceof ToolInputError)) console.error('[ai/assistant] tool failed:', call.tool, err);
-        return { call, error: err instanceof ToolInputError ? err.message : 'Could not read this data' };
-      }
-    }),
-  );
+  const run = (calls: ToolCall[]): Promise<Result[]> =>
+    Promise.all(
+      calls.map(async (call): Promise<Result> => {
+        try {
+          return { call, ...(await runTool(ctx, call)) };
+        } catch (err) {
+          if (!(err instanceof ToolInputError)) console.error('[ai/assistant] tool failed:', call.tool, err);
+          return { call, error: err instanceof ToolInputError ? err.message : 'Could not read this data' };
+        }
+      }),
+    );
+  // Roles must alternate for some providers: plan (assistant) → results (user).
+  const turns: ChatMessage[] = [...messages, { role: 'assistant', content: first.text }];
+  const answer = async (results: Result[], again: string | null) => {
+    turns.push({ role: 'user', content: `Tool results:\n\n${describeResults(results)}` });
+    const r = await generateReply({ config, systemPrompt: answerPrompt(again), messages: turns, raw: true });
+    turns.push({ role: 'assistant', content: r.text });
+    return parsePlan(r.text);
+  };
 
-  const second = await generateReply({
-    config,
-    systemPrompt: ANSWER_PROMPT,
-    // Roles must alternate for some providers: plan (assistant) → results (user).
-    messages: [...messages, { role: 'assistant', content: first.text }, { role: 'user', content: `Tool results:\n\n${describeResults(results)}` }],
-    raw: true,
-  });
-  const ans = parsePlan(second.text);
+  let results = await run(plan.calls);
+  let ans = await answer(results, `Data tools:\n${TOOL_DOCS}\n\n${accountWords(callerNames, tags, Boolean(me))}`);
+  const tried = new Set(plan.calls.map((c) => JSON.stringify(c)));
+  const retry = ans.calls.filter((c) => !tried.has(JSON.stringify(c)));
+  if (!ans.ask && ans.calls.length) {
+    const more = await run(retry);
+    // The second look replaces the calls that failed or found nothing.
+    const useful = results.filter((r) => !r.error && (r.stats?.length || r.table?.total));
+    if (more.some((r) => !r.error)) results = [...useful, ...more];
+    ans = await answer(more.length ? more : results, null);
+  }
   // The answer step knows who the leads are; fall back to the plan's message.
   const send = ans.ask || ans.send.length ? ans.send : plan.send;
   const out = await withDrafts(ctx, ans.text, send, true);
@@ -184,7 +227,7 @@ export async function runAssistant(args: { config: AiConfig; ctx: Ctx; messages:
     suggestions: ans.suggestions.length ? ans.suggestions.slice(0, 3) : plan.suggestions,
     tables: results.flatMap((r) => (r.table ? [r.table] : [])),
     stats: results.flatMap((r) => r.stats ?? []),
-    notes: [...results.flatMap((r) => (r.error ? [r.error] : [])), ...out.notes],
+    notes: [...results.flatMap((r) => (r.error ? [r.error] : r.note ? [`${r.note}.`] : [])), ...out.notes],
   };
 }
 

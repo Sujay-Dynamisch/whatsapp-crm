@@ -35,7 +35,8 @@ describe('tools helpers', () => {
     expect(dayBound('2026-12-01', -330)).toBe('2026-11-30T18:30:00.000Z');
     expect(dayBound('2026-12-01', -330, true)).toBe('2026-12-01T18:30:00.000Z');
     expect(dayBound(undefined, -330)).toBeUndefined();
-    expect(() => dayBound('1 Dec', -330)).toThrow(ToolInputError);
+    expect(dayBound('1 Dec 2026', -330)).toBe('2026-11-30T18:30:00.000Z');
+    expect(() => dayBound('soon', -330)).toThrow(ToolInputError);
   });
 
   it('limits rows', () => {
