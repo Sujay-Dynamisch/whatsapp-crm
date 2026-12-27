@@ -14,6 +14,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import type { JourneyGraph, JourneyNode, NodeConfigs } from '@/lib/journeys/graph';
 import { NODE_ACCENT, NODE_ICON } from './node-meta';
 import { RunPlan } from './run-plan';
+import { SearchNote } from '@/components/search/search-note';
+import type { SearchNote as Note } from '@/lib/search/smart';
 
 interface RunRow {
   id: string;
@@ -274,6 +276,7 @@ export function RunsSheet({
   }, [query]);
 
   const [hasMore, setHasMore] = useState(false);
+  const [note, setNote] = useState<Note>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const fetchPage = useCallback(
     async (offset: number) => {
@@ -283,7 +286,7 @@ export function RunsSheet({
       if (offset) qs.set('offset', String(offset));
       const res = await fetch(`/api/journeys/${journeyId}/runs${qs.size ? `?${qs}` : ''}`);
       const data = await res.json().catch(() => ({}));
-      return res.ok ? { runs: data.runs as RunRow[], hasMore: Boolean(data.hasMore) } : { runs: [] as RunRow[], hasMore: false };
+      return res.ok ? { runs: data.runs as RunRow[], hasMore: Boolean(data.hasMore), note: (data.search_note ?? null) as Note } : { runs: [] as RunRow[], hasMore: false, note: null };
     },
     [journeyId, filter, search]
   );
@@ -292,6 +295,7 @@ export function RunsSheet({
     try {
       const page = await fetchPage(0);
       setRuns(page.runs);
+      setNote(page.note);
       setHasMore(page.hasMore);
     } finally {
       setLoading(false);
@@ -412,6 +416,7 @@ export function RunsSheet({
                   </button>
                 )}
               </div>
+              <SearchNote note={search ? note : null} />
               <div className="flex items-center gap-1.5">
                 {FILTERS.map((f) => (
                   <button

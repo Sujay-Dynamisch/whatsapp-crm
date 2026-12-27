@@ -4229,5 +4229,9 @@
     "stopBalance": "Dejar de seguir",
     "balanceStopped": "Seguimiento del saldo detenido",
     "balanceNote": "Estimación: el saldo que introduces más los cargos que Meta informa después. Recibes un aviso al 80 % del límite. El informe de Meta puede llegar tarde y no incluye impuestos, así que corrige el importe aquí cuando no coincida."
+  },
+  "SmartSearch": {
+    "similar": "Sin coincidencia exacta. Se muestran las más parecidas.",
+    "tag": "Se muestran los contactos con la etiqueta «{tag}»."
   }
 }

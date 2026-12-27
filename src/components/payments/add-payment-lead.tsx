@@ -16,6 +16,9 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '@/hooks/use-auth';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
+import { SearchNote } from '@/components/search/search-note';
+import { applyContactSearch, resolveContactSearch, searchNote, tagEmbed } from '@/lib/search/contacts';
+import type { SearchNote as Note } from '@/lib/search/smart';
 
 interface Found {
   id: string;
@@ -55,6 +58,7 @@ export function AddPaymentLead({
   const [isNew, setIsNew] = useState(false);
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Found[] | null>(null);
+  const [hint, setHint] = useState<Note>(null);
   const [picked, setPicked] = useState<Found | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -88,23 +92,24 @@ export function AddPaymentLead({
 
   // Search as they type. RLS: callers only find their own leads.
   useEffect(() => {
-    const text = query.replace(/[,()%*\\"]/g, ' ').trim();
+    const text = query.trim();
     if (!open || isNew || picked || !accountId || text.length < 2) {
       setFound(null);
       return;
     }
     let alive = true;
     const id = setTimeout(async () => {
-      const digits = text.replace(/\D/g, '');
-      const byPhone = digits.length >= 4 && !/\p{L}/u.test(text);
-      const { data } = await createClient()
-        .from('contacts')
-        .select('id, name, phone, assigned_caller_id')
-        .eq('account_id', accountId)
-        .ilike(byPhone ? 'phone_normalized' : 'name', `%${byPhone ? digits : text}%`)
+      const db = createClient();
+      const search = await resolveContactSearch(db, accountId, text);
+      const { data } = await applyContactSearch(
+        db.from('contacts').select(`id, name, phone, assigned_caller_id${tagEmbed(search)}`).eq('account_id', accountId),
+        search
+      )
         .order('created_at', { ascending: false })
         .limit(8);
-      if (alive) setFound((data ?? []) as Found[]);
+      if (!alive) return;
+      setFound((data ?? []) as unknown as Found[]);
+      setHint(searchNote(search));
     }, 300);
     return () => {
       alive = false;
@@ -196,6 +201,7 @@ export function AddPaymentLead({
                 <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input id="apl-find" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name or number" className="pl-8" />
               </div>
+              {found && <SearchNote note={hint} />}
               {found && (
                 <ul className="max-h-48 overflow-y-auto rounded-xl border border-border">
                   {found.map((c) => (

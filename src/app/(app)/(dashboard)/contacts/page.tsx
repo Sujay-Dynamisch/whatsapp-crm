@@ -59,11 +59,11 @@ import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { useTranslations } from 'next-intl';
 import { EngagementBadge } from '@/components/contacts/engagement-badge';
-import {
-  contactSearchFilter,
-  contactSearchPattern,
-} from '@/lib/contacts/search-filter';
+import { SearchNote } from '@/components/search/search-note';
+import { applyContactSearch, resolveContactSearch, searchNote, tagEmbed } from '@/lib/search/contacts';
+import type { SearchNote as Note } from '@/lib/search/smart';
 import { pageAfterRangeError, pageAfterShrink } from '@/lib/contacts/page-bounds';
+import { useAuth } from '@/hooks/use-auth';
 
 const PAGE_SIZE = 25;
 
@@ -78,9 +78,17 @@ export default function ContactsPage() {
   const canEdit = useCan('send-messages');
   const canEditSettings = useCan('edit-settings');
 
+  const { accountId } = useAuth();
   const [contacts, setContacts] = useState<ContactWithTags[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [note, setNote] = useState<Note>(null);
+  // What is searched: the typed text, once typing pauses.
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setTerm(search.trim()), 300);
+    return () => clearTimeout(id);
+  }, [search]);
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   // Tag filter — contacts shown must have ANY of these tags (OR).
@@ -136,20 +144,22 @@ export default function ContactsPage() {
 
     const from = page * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
-    const term = search.trim();
+    const found = term && accountId ? await resolveContactSearch(supabase, accountId, term, { includeEmail: true }) : null;
+    if (seq !== fetchSeq.current) return; // superseded by a newer fetch
+    setNote(searchNote(found));
 
     let contactRows: Contact[];
     let count: number;
     let countIsExact = true;
 
-    if (selectedTagIds.length > 0) {
+    if (selectedTagIds.length > 0 && !found) {
       // Tag filter active — resolve it server-side (join + distinct +
       // windowed total count + pagination) so a tag covering many
       // contacts can't silently truncate the result or overflow an IN
       // clause. See migration 025_filter_contacts_by_tags.
       const { data, error } = await supabase.rpc('filter_contacts_by_tags', {
         p_tag_ids: selectedTagIds,
-        p_search: contactSearchPattern(term),
+        p_search: null,
         p_limit: PAGE_SIZE,
         p_offset: from,
       });
@@ -164,16 +174,15 @@ export default function ContactsPage() {
       count = rows.length > 0 ? Number(rows[0].total_count) : 0;
       countIsExact = rows.length > 0;
     } else {
+      const picked = selectedTagIds.length > 0;
       let query = supabase
         .from('contacts')
-        .select('*', { count: 'exact' })
+        .select(`*${tagEmbed(found)}${picked ? ', picked_tag:contact_tags!inner(tag_id)' : ''}`, { count: 'exact' });
+      if (picked) query = query.in('picked_tag.tag_id', selectedTagIds);
+
+      const { data, count: exactCount, error } = await applyContactSearch(query, found)
         .order('created_at', { ascending: false })
         .range(from, to);
-
-      const searchFilter = contactSearchFilter(term, { includeEmail: true });
-      if (searchFilter) query = query.or(searchFilter);
-
-      const { data, count: exactCount, error } = await query;
       if (seq !== fetchSeq.current) return; // superseded by a newer fetch
       const pageInRange = error
         ? pageAfterRangeError(page, PAGE_SIZE, error)
@@ -187,7 +196,7 @@ export default function ContactsPage() {
         setLoading(false);
         return;
       }
-      contactRows = data ?? [];
+      contactRows = (data ?? []) as unknown as Contact[];
       count = exactCount ?? 0;
     }
 
@@ -228,7 +237,7 @@ export default function ContactsPage() {
 
     setContacts(enriched);
     setLoading(false);
-  }, [supabase, page, search, selectedTagIds, tagsMap, t]);
+  }, [supabase, accountId, page, term, selectedTagIds, tagsMap, t]);
 
   // Load-once-on-mount-ish data fetches. Each setter inside runs
   // inside an async promise completion (Supabase await), not
@@ -487,6 +496,7 @@ export default function ContactsPage() {
         </div>
 
         {/* Active tag-filter chips */}
+        <SearchNote note={note} />
         {selectedTagIds.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             {selectedTagIds.map((id) => {

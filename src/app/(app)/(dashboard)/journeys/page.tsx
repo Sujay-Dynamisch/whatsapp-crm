@@ -29,6 +29,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { SearchNote } from '@/components/search/search-note';
+import { smartFilter } from '@/lib/search/smart';
 
 interface JourneySummary {
   id: string;
@@ -75,14 +77,15 @@ export default function JourneysPage() {
     return c;
   }, [journeys]);
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (journeys ?? []).filter(
-      (j) =>
-        (filter === 'all' || j.status === filter) &&
-        (!q || j.name.toLowerCase().includes(q) || (j.description ?? '').toLowerCase().includes(q))
-    );
-  }, [journeys, query, filter]);
+  const { rows: visible, note: searchNote } = useMemo(
+    () =>
+      smartFilter(
+        (journeys ?? []).filter((j) => filter === 'all' || j.status === filter),
+        query,
+        { text: (j) => [j.name, j.description] }
+      ),
+    [journeys, query, filter]
+  );
 
   async function load() {
     const res = await fetch('/api/journeys');
@@ -196,6 +199,7 @@ export default function JourneysPage() {
               ))}
             </div>
           </div>
+          <SearchNote note={searchNote} />
 
           {visible.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border p-10 text-center">

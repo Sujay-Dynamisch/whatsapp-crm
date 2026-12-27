@@ -4229,5 +4229,9 @@
     "stopBalance": "Stop tracking",
     "balanceStopped": "Balance tracking stopped",
     "balanceNote": "Estimate: the balance you enter plus the charges Meta reports after that. You get an alert at 80% of the limit. Meta’s report can be a few hours late, so correct the amount here whenever it differs."
+  },
+  "SmartSearch": {
+    "similar": "No exact match. Showing the closest ones.",
+    "tag": "Showing leads with the tag “{tag}”."
   }
 }

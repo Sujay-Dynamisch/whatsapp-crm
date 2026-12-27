@@ -23,6 +23,7 @@ import { paymentControl } from '@/lib/payments/access';
 import { isSuccessfulPaymentReceipt, PAYMENT_SCREENSHOT_TAG } from '@/lib/payments/screenshot';
 import { paymentStatus, type PaymentStatus } from '@/lib/payments/status';
 import { fetchAll, fetchByIds } from '@/lib/supabase/fetch-all';
+import { smartFilter } from '@/lib/search/smart';
 
 const DAY_MS = 864e5;
 
@@ -79,7 +80,7 @@ export async function GET(request: Request) {
 
     const p = new URL(request.url).searchParams;
     const want = p.get('status') ?? 'pending';
-    const search = (p.get('q') ?? '').trim().toLowerCase();
+    const search = (p.get('q') ?? '').trim();
     const caller = p.get('caller') ?? '';
     const tz = Math.max(-840, Math.min(840, Number(p.get('tz')) || 0));
 
@@ -233,14 +234,12 @@ export async function GET(request: Request) {
       currency: tracking.currency,
     };
 
-    const list = all
-      .filter((r) => want === 'all' || r.status === want)
-      .filter(
-        (r) =>
-          !search ||
-          (r.contact_name ?? '').toLowerCase().includes(search) ||
-          (r.contact_phone ?? '').toLowerCase().includes(search)
-      )
+    const found = smartFilter(
+      all.filter((r) => want === 'all' || r.status === want),
+      search,
+      { text: (r) => [r.contact_name], phone: (r) => r.contact_phone }
+    );
+    const list = found.rows
       .sort((a, b) => {
         const ta = Date.parse(sortDate(a) ?? '') || 0;
         const tb = Date.parse(sortDate(b) ?? '') || 0;
@@ -253,7 +252,7 @@ export async function GET(request: Request) {
     const prices = new Map<number, number>();
     for (const x of plans.values()) prices.set(x.total, (prices.get(x.total) ?? 0) + 1);
     const usual = [...prices].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-    return NextResponse.json({ leads: list, stats, callers, show_callers: !scoped, can_manage: !!control, usual_price: usual });
+    return NextResponse.json({ leads: list, search_note: found.note, stats, callers, show_callers: !scoped, can_manage: !!control, usual_price: usual });
   } catch (error) {
     return toErrorResponse(error);
   }
