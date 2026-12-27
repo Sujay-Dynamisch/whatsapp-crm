@@ -14,6 +14,9 @@ import {
 import { translateOutgoing, TranslationUnavailableError } from '@/lib/language/outbound'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { getT } from '@/lib/i18n/translate'
+import { windowOpen } from '@/lib/whatsapp/window'
+import { sendBlocks, SEND_BLOCK_TEXT } from '@/lib/contacts/send-block'
+import { isScopedCaller } from '@/lib/callers/scope'
 
 const t = getT('Api')
 
@@ -119,7 +122,7 @@ export async function POST(request: Request) {
       // caller can't open a conversation against someone else's contact.
       const { data: contactRow, error: contactErr } = await supabase
         .from('contacts')
-        .select('id')
+        .select('id, assigned_caller_id')
         .eq('id', contact_id)
         .eq('account_id', accountId)
         .maybeSingle()
@@ -129,6 +132,19 @@ export async function POST(request: Request) {
           { error: t('send.contactNotFound') },
           { status: 404 }
         )
+      }
+
+      // From the AI Assistant's message card: the person was looked up by
+      // name, so be stricter than the Inbox. No unsubscribed leads, and
+      // callers only message their own.
+      if (body.source === 'assistant') {
+        if (contactRow.assigned_caller_id !== userId && (await isScopedCaller(supabase))) {
+          return NextResponse.json({ error: 'You can only message your own leads' }, { status: 403 })
+        }
+        const block = (await sendBlocks(supabase, [contact_id])).get(contact_id)
+        if (block) {
+          return NextResponse.json({ error: SEND_BLOCK_TEXT[block], code: block }, { status: 409 })
+        }
       }
 
       const resolved = await findOrCreateConversation(
@@ -220,6 +236,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         success: true,
         message_id: result.messageId,
+        conversation_id: conversationId,
         whatsapp_message_id: result.whatsappMessageId,
       })
     } catch (err) {
@@ -240,29 +257,6 @@ export async function POST(request: Request) {
 }
 
 type SendSupabase = Awaited<ReturnType<typeof createClient>>
-
-const WINDOW_MS = 24 * 3600_000
-
-/** Did the customer message us in the last 24 hours? */
-async function windowOpen(supabase: SendSupabase, conversationId: string): Promise<boolean> {
-  const since = new Date(Date.now() - WINDOW_MS).toISOString()
-  const { data: conv } = await supabase
-    .from('conversations')
-    .select('last_customer_message_at')
-    .eq('id', conversationId)
-    .maybeSingle()
-  const last = Date.parse(String((conv as { last_customer_message_at?: string | null } | null)?.last_customer_message_at ?? ''))
-  if (Number.isFinite(last) && last >= Date.now() - WINDOW_MS) return true
-  // Fallback when the column lags: any customer message in the window.
-  const { data: recent } = await supabase
-    .from('messages')
-    .select('id')
-    .eq('conversation_id', conversationId)
-    .eq('sender_type', 'customer')
-    .gte('created_at', since)
-    .limit(1)
-  return Boolean(recent?.length)
-}
 
 /**
  * Return the contact's conversation id in this account, creating one if
