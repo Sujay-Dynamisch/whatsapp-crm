@@ -4,13 +4,18 @@ import { join } from "node:path";
 import { NextRequest } from "next/server";
 
 // --- Scenario knobs the mock reads -----------------------------------------
-// `mockUser`         — what getUser() resolves to (a refreshed session ⇒ user,
+// `mockUser`         — what getClaims() resolves to (a refreshed session ⇒ user,
 //                      or null for the logged-out path).
-// `refreshedCookies` — cookies Supabase writes via setAll() during getUser(),
+// `refreshedCookies` — cookies Supabase writes via setAll() during getClaims(),
 //                      i.e. the freshly *rotated* auth token. The whole point
 //                      of the test is that these must survive onto whatever
 //                      response the middleware returns — including redirects.
 let mockUser: { id: string } | null = null;
+// `authError` — the error getClaims() returns alongside a null user.
+let authError: { name?: string; status?: number; message: string } | null = null;
+// `revoked` — signed out on another device: the token still verifies, the login is gone.
+let revoked = false;
+let signOuts = 0;
 let refreshedCookies: Array<{
   name: string;
   value: string;
@@ -41,11 +46,17 @@ vi.mock("@supabase/ssr", () => ({
     },
     auth: {
       // Mirrors real auth-js: an expired access token is transparently
-      // refreshed inside getUser(), which rotates the refresh token and
+      // refreshed inside getClaims(), which rotates the refresh token and
       // pushes the new cookies through setAll() before resolving.
-      getUser: async () => {
+      getClaims: async () => {
         if (refreshedCookies.length) opts.cookies.setAll(refreshedCookies);
-        return { data: { user: mockUser } };
+        return { data: mockUser ? { claims: { sub: mockUser.id } } : null, error: mockUser ? null : authError };
+      },
+      getUser: async () => ({ data: { user: revoked ? null : mockUser }, error: revoked ? { name: "AuthApiError", status: 403, message: "session_not_found" } : null }),
+      signOut: async () => {
+        signOuts++;
+        opts.cookies.setAll([{ name: "sb-test-auth-token", value: "", options: { path: "/", maxAge: 0 } }]);
+        return { error: null };
       },
     },
   }),
@@ -53,11 +64,16 @@ vi.mock("@supabase/ssr", () => ({
 
 // Imported after the mock is registered.
 const { middleware } = await import("./middleware");
+const { forgetAll } = await import("./lib/auth/short-memory");
 
 beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
+  forgetAll();
+  revoked = false;
   mockUser = null;
+  authError = null;
+  signOuts = 0;
   refreshedCookies = [];
   rpcResult = { data: [], error: null };
   permResult = { data: null, error: null };
@@ -92,7 +108,7 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
 
   it("carries the rotated token when redirecting an unauth user to /login", async () => {
     mockUser = null;
-    // Even on the logged-out path getUser() may emit cookie writes (e.g.
+    // Even on the logged-out path getClaims() may emit cookie writes (e.g.
     // clearing a dead session); those must not be dropped on the redirect.
     refreshedCookies = [{ ...ROTATED, value: "cleared" }];
 
@@ -103,6 +119,13 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toContain("/login");
     expect(res.cookies.get(ROTATED.name)?.value).toBe("cleared");
+  });
+
+  it("sends a login that was ended on another device to /login", async () => {
+    mockUser = { id: "user-1" };
+    revoked = true;
+    const res = await middleware(new NextRequest("https://app.test/dashboard"));
+    expect(res.headers.get("location")).toContain("/login");
   });
 
   it("redirects a signed-in user with an invite token to /join/<token>", async () => {
@@ -323,5 +346,82 @@ describe("middleware — every dashboard route requires a session", () => {
 
     expect(res.status).toBe(307);
     expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+  });
+});
+
+describe("middleware — session lifetime (until sign-out, max 30 days)", () => {
+  const DAY = 864e5;
+  const req = (path: string, cookies: Record<string, string> = {}) => {
+    const r = new NextRequest(`https://app.test${path}`);
+    for (const [k, v] of Object.entries(cookies)) r.cookies.set(k, v);
+    return r;
+  };
+
+  it("a Supabase outage (5xx / network) with a session cookie is NOT a sign-out", async () => {
+    for (const err of [
+      { name: "AuthRetryableFetchError", status: 0, message: "fetch failed" },
+      { name: "AuthApiError", status: 503, message: "upstream" },
+      { name: "AuthApiError", status: 429, message: "rate limited" },
+    ]) {
+      authError = err;
+      const res = await middleware(req("/dashboard", { "sb-test-auth-token": "x" }));
+      expect(res.headers.get("location"), err.message).toBeNull();
+      expect(res.status).toBe(200);
+      const api = await middleware(req("/api/whatsapp/send", { "sb-test-auth-token": "x" }));
+      expect(api.status, err.message).toBe(200);
+    }
+  });
+
+  it("an invalid / expired session still goes to /login", async () => {
+    authError = { name: "AuthApiError", status: 400, message: "Invalid Refresh Token: Refresh Token Not Found" };
+    const res = await middleware(req("/dashboard", { "sb-test-auth-token": "x" }));
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+  });
+
+  it("an outage without any session cookie still goes to /login", async () => {
+    authError = { name: "AuthRetryableFetchError", status: 0, message: "fetch failed" };
+    const res = await middleware(req("/dashboard"));
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+  });
+
+  it("first signed-in request marks the session start (httpOnly)", async () => {
+    mockUser = { id: "user-1" };
+    const res = await middleware(req("/dashboard"));
+    const c = res.cookies.get("wa_session_start");
+    expect(c?.value).toMatch(/^user-1\.\d+$/);
+    expect(c?.httpOnly).toBe(true);
+  });
+
+  it("29 days in → still signed in, no sign-out", async () => {
+    mockUser = { id: "user-1" };
+    const res = await middleware(req("/inbox", { wa_session_start: `user-1.${Date.now() - 29 * DAY}` }));
+    expect(res.headers.get("location")).toBeNull();
+    expect(signOuts).toBe(0);
+  });
+
+  it("over 30 days → signed out, sent to /login?expired=1 (APIs answer 401)", async () => {
+    mockUser = { id: "user-1" };
+    const res = await middleware(req("/inbox", { wa_session_start: `user-1.${Date.now() - 31 * DAY}` }));
+    const loc = new URL(res.headers.get("location")!);
+    expect(loc.pathname).toBe("/login");
+    expect(loc.searchParams.get("expired")).toBe("1");
+    expect(signOuts).toBe(1);
+    expect(res.cookies.get("wa_session_start")?.value).toBe("");
+    mockUser = { id: "user-1" };
+    const api = await middleware(req("/api/contacts", { wa_session_start: `user-1.${Date.now() - 31 * DAY}` }));
+    expect(api.status).toBe(401);
+  });
+
+  it("another user signing in on the same browser starts a fresh 30 days", async () => {
+    mockUser = { id: "user-2" };
+    const res = await middleware(req("/dashboard", { wa_session_start: `user-1.${Date.now() - 31 * DAY}` }));
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.cookies.get("wa_session_start")?.value).toMatch(/^user-2\./);
+  });
+
+  it("signed out → the leftover start mark is removed", async () => {
+    mockUser = null;
+    const res = await middleware(req("/login", { wa_session_start: `user-1.${Date.now() - DAY}` }));
+    expect(res.cookies.get("wa_session_start")?.value).toBe("");
   });
 });

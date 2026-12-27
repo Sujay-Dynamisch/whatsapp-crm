@@ -29,10 +29,16 @@ export function MessageDraftCard({
   draft,
   result,
   onResult,
+  beforeSend,
+  old = false,
 }: {
   draft: MessageDraft;
   result?: DraftResult;
   onResult: (r: DraftResult | undefined) => void;
+  /** Records in the saved chat that sending starts. false: could not, so don't send. */
+  beforeSend?: (r: DraftResult) => Promise<boolean>;
+  /** From a reopened chat: shown only, never sent from here again. */
+  old?: boolean;
 }) {
   const [picked, setPicked] = useState<string | null>(draft.people.length === 1 ? draft.people[0].contactId : null);
   const [text, setText] = useState(draft.text);
@@ -56,6 +62,11 @@ export function MessageDraftCard({
     setError(null);
     onResult({ state: 'sending', who, text: shownText });
     try {
+      if (beforeSend && !(await beforeSend({ state: 'sending', who, text: shownText }))) {
+        setError('Not sent: no connection. Try again.');
+        onResult(undefined);
+        return;
+      }
       const res = await fetch('/api/whatsapp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -134,6 +145,16 @@ export function MessageDraftCard({
             <MessageCircle className="mr-1.5 size-3.5" /> {result.conversationId ? 'Open chat' : 'Open Inbox'}
           </Link>
         )}
+      </div>
+    );
+  }
+
+  if (old) {
+    return (
+      <div className="rounded-2xl border border-border bg-background p-4 text-sm">
+        <p className="font-medium text-foreground">Message for {draft.people.length === 1 ? personName(draft.people[0]) : draft.to}</p>
+        <p className="mt-2 whitespace-pre-wrap break-words rounded-xl bg-muted px-3 py-2 text-foreground">{draft.text}</p>
+        <p className="mt-2 text-xs text-muted-foreground">This is from an earlier chat and was not sent from here. To send it now, ask the Assistant again.</p>
       </div>
     );
   }

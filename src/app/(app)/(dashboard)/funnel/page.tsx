@@ -27,6 +27,7 @@ import { Hint } from '@/components/ui/hint';
 import { DateRangePicker, downloadCsv, presetRange, rangeText, type DateRange } from '@/components/insights/date-range-picker';
 import type { FunnelResult } from '@/lib/insights/funnel';
 import { cn } from '@/lib/utils';
+import { cachedGet, rangeKey } from '@/lib/cache/request-cache';
 
 interface LeadRow {
   name: string | null;
@@ -52,11 +53,11 @@ export default function FunnelPage() {
   const query = (r: DateRange, leads = false) =>
     new URLSearchParams({ from: r.from.toISOString(), to: r.to.toISOString(), ...(leads ? { leads: '1' } : {}) }).toString();
 
-  const load = useCallback(async (r: DateRange) => {
+  const load = useCallback(async (r: DateRange, cache = false) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/insights/funnel?${query(r)}`);
+      const res = await cachedGet(`/api/insights/funnel?${query(r)}`, { freshMs: 180_000, cache, key: `funnel|${rangeKey(r.from, r.to)}`, onStale: (j: { funnel: Parameters<typeof setData>[0] }) => setData(j.funnel) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.error || `Could not load (${res.status})`);
       setData(json.funnel);
@@ -68,7 +69,7 @@ export default function FunnelPage() {
   }, []);
 
   useEffect(() => {
-    void load(range);
+    void load(range, true);
   }, [range, load]);
 
   async function exportLeads() {

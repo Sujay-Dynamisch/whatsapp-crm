@@ -19,7 +19,7 @@ import { FeatureGate } from "@/components/layout/feature-gate";
 // client components can't export Next's metadata object.
 
 function DashboardShellInner({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, sessionChecked } = useAuth();
   const router = useRouter();
   const t = useTranslations("DashboardShell");
 
@@ -29,10 +29,12 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
 
   useEffect(() => {
-    if (!loading && !user) {
+    // Only a real "no session" answer signs the user out of the shell —
+    // not the 3 s loading timeout (a slow token refresh after sleep).
+    if (!loading && sessionChecked && !user) {
       router.push("/login");
     }
-  }, [user, loading, router]);
+  }, [user, loading, sessionChecked, router]);
 
   if (loading) {
     return (

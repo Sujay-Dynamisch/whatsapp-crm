@@ -30,6 +30,7 @@ import { DateRangePicker, downloadCsv, presetRange, rangeText, type DateRange } 
 import type { CallerRow, Counts, OpenNow } from '@/lib/callers/performance';
 import type { LeadRow } from '@/lib/callers/performance-leads';
 import { cn } from '@/lib/utils';
+import { cachedGet, rangeKey } from '@/lib/cache/request-cache';
 
 type Row = CallerRow & { name: string; isCaller: boolean; active: boolean; takesLeads: boolean; online: boolean; lastSeen: string | null };
 interface Data {
@@ -88,11 +89,11 @@ export default function CallerReportPage() {
   );
 
   const load = useCallback(
-    async (r: DateRange) => {
+    async (r: DateRange, cache = false) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/callers/performance?${params(r)}`);
+        const res = await cachedGet(`/api/callers/performance?${params(r)}`, { freshMs: 180_000, cache, key: `report|${rangeKey(r.from, r.to)}`, onStale: setData });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json?.error || `Could not load (${res.status})`);
         setData(json);
@@ -106,7 +107,7 @@ export default function CallerReportPage() {
   );
 
   useEffect(() => {
-    void load(range);
+    void load(range, true);
   }, [range, load]);
 
   // Pending list for the opened caller.

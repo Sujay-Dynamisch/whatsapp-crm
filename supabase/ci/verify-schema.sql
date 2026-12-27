@@ -382,6 +382,15 @@ BEGIN
     RAISE EXCEPTION 'payment sync triggers missing — migration 122 did not apply';
   END IF;
 
+  -- 123: AI chats are private to their owner; members never write them.
+  IF (SELECT count(*) FROM pg_policies WHERE tablename IN ('ai_chats', 'ai_chat_messages') AND cmd = 'SELECT' AND qual LIKE '%auth.uid()%') <> 2
+     OR EXISTS (SELECT 1 FROM pg_policies WHERE tablename IN ('ai_chats', 'ai_chat_messages', 'ai_chat_trash') AND cmd <> 'SELECT')
+     OR has_table_privilege('authenticated', 'public.ai_chats', 'INSERT, UPDATE, DELETE')
+     OR has_table_privilege('authenticated', 'public.ai_chat_trash', 'SELECT')
+     OR EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'ai-chats' AND public) THEN
+    RAISE EXCEPTION 'AI chats are missing or not private — migration 123 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

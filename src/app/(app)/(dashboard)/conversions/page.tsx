@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { useIncrementalList } from '@/hooks/use-incremental-list';
 import { SearchNote } from '@/components/search/search-note';
 import type { SearchNote as Note } from '@/lib/search/smart';
+import { cachedGet } from '@/lib/cache/request-cache';
 
 type Range = 'month' | '30d' | 'all';
 interface Conversion {
@@ -67,12 +68,12 @@ export default function ConversionsPage() {
     return () => clearTimeout(id);
   }, [query]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cache = false) => {
     setLoading(true);
     try {
       const qs = new URLSearchParams({ range });
       if (search) qs.set('q', search);
-      const res = await fetch(`/api/conversions?${qs}`);
+      const res = await cachedGet(`/api/conversions?${qs}`, { freshMs: 20_000, cache, onStale: setData });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         toast.error(json?.error === 'not_ready' ? 'Conversions are not set up yet — run migration 104.' : json?.error || 'Could not load conversions');
@@ -85,7 +86,7 @@ export default function ConversionsPage() {
   }, [range, search]);
 
   useEffect(() => {
-    void load();
+    void load(true);
   }, [load]);
 
   const money = (n: number | null | undefined) =>

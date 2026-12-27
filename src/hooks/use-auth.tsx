@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { clearRequestCache, setCacheOwner, watchChanges } from "@/lib/cache/request-cache";
 import type { User } from "@supabase/supabase-js";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import {
@@ -78,6 +79,13 @@ interface AuthContextValue {
    * user object.
    */
   loading: boolean;
+  /**
+   * True once the session check has actually answered (signed in or not).
+   * `loading` can turn false earlier (a 3 s safety timer so the chrome
+   * renders on a slow network) — never send the user to /login on that
+   * alone, or a slow token refresh looks like a sign-out.
+   */
+  sessionChecked: boolean;
   /**
    * Profile-row loading. Stays true until `fetchProfile` settles
    * (success, missing row, or error). Code that branches on
@@ -183,6 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<AccountSummary | null>(null);
   const [access, setAccess] = useState<MyAccess | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionChecked, setSessionChecked] = useState(false);
   // Why the account/role couldn't be established, when it couldn't.
   // Null on the happy path.
   const [statusDetail, setStatusDetail] = useState<string | null>(null);
@@ -345,6 +354,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Cached reads are dropped after any change made here (request-cache.ts).
+  useEffect(() => watchChanges(), []);
+
   useEffect(() => {
     const supabase = createClient();
     let mounted = true;
@@ -368,7 +380,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (!mounted) return;
         const currentUser = session?.user ?? null;
+        setCacheOwner(currentUser?.id ?? null);
         setUser(currentUser);
+        // An error (e.g. the network dropped mid-refresh) is not an answer:
+        // leave it to onAuthStateChange instead of treating it as signed out.
+        if (currentUser || !error) setSessionChecked(true);
 
         if (currentUser) {
           // Don't block session loading on profile fetch — chrome
@@ -397,7 +413,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!mounted) return;
       const currentUser = session?.user ?? null;
+      setCacheOwner(currentUser?.id ?? null);
       setUser(currentUser);
+      setSessionChecked(true);
 
       if (currentUser) {
         if (currentUser.id !== lastFetchedUserIdRef.current) {
@@ -423,7 +441,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     const supabase = createClient();
-    await supabase.auth.signOut();
+    // This device only. Without a scope Supabase signs the person out on ALL
+    // their devices; Settings → Sessions has a button for that.
+    await supabase.auth.signOut({ scope: "local" });
+    clearRequestCache();
+    setCacheOwner(null);
     setUser(null);
     setProfile(null);
     setAccount(null);
@@ -433,6 +455,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!user?.id) return;
+    clearRequestCache();
     await fetchProfile(user.id);
   }, [user?.id, fetchProfile]);
 
@@ -490,6 +513,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         profile,
         loading,
+        sessionChecked,
         profileLoading,
         signOut,
         refreshProfile,
@@ -523,6 +547,7 @@ export function useAuth(): AuthContextValue {
       user: null,
       profile: null,
       loading: false,
+      sessionChecked: true,
       profileLoading: false,
       signOut: async () => {
         window.location.href = "/login";

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import {
   claimPendingExecution,
@@ -8,6 +8,7 @@ import {
   resumePendingExecution,
 } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
+import { isHousekeepingTime, tidyChats } from '@/lib/ai/chats/archive'
 
 /**
  * Drain due `automation_pending_executions` rows. Meant to be hit
@@ -42,6 +43,9 @@ export async function GET(request: Request) {
   const requeued = await requeueStalledExecutions()
 
   const admin = supabaseAdmin()
+  // Once a night: move old AI chats out of the database (123).
+  if (isHousekeepingTime(new Date())) after(() => tidyChats(admin))
+
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')

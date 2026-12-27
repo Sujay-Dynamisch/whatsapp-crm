@@ -31,6 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 import { SearchNote } from '@/components/search/search-note';
 import { smartFilter } from '@/lib/search/smart';
+import { cachedGet } from '@/lib/cache/request-cache';
 
 interface JourneySummary {
   id: string;
@@ -87,15 +88,16 @@ export default function JourneysPage() {
     [journeys, query, filter]
   );
 
-  async function load() {
-    const res = await fetch('/api/journeys');
+  async function load(cache = false) {
+    const show = (d: { journeys: Parameters<typeof setJourneys>[0] }) => setJourneys(d.journeys);
+    const res = await cachedGet('/api/journeys', { freshMs: 20_000, cache, onStale: show });
     const data = await res.json().catch(() => ({}));
     if (res.ok) setJourneys(data.journeys);
     else toast.error(data?.error || `HTTP ${res.status}`);
   }
 
   useEffect(() => {
-    load();
+    void load(true);
   }, []);
 
   async function create() {

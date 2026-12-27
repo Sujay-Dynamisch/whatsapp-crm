@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { SearchNote } from '@/components/search/search-note';
 import { smartFilter } from '@/lib/search/smart';
+import { cachedGet } from '@/lib/cache/request-cache';
 
 const RANGES = ['today', 7, 30, 90, 'custom'] as const;
 type RangeOption = (typeof RANGES)[number];
@@ -135,9 +136,15 @@ export default function ButtonClicksPage() {
   const [customFrom, setCustomFrom] = useState(() => localDate(6));
   const [customTo, setCustomTo] = useState(() => localDate(0));
 
-  const load = useCallback(async (range: RangeOption, cFrom?: string, cTo?: string) => {
+  const load = useCallback(async (range: RangeOption, cFrom?: string, cTo?: string, cache = false) => {
     setLoading(true);
     setError(null);
+    const show = (d: { summary: Summary; recent?: RecentClick[]; daily?: DailyCell[]; dailyTruncated?: boolean }) => {
+      setSummary(d.summary);
+      setRecent(d.recent ?? []);
+      setDaily(d.daily ?? []);
+      setDailyTruncated(!!d.dailyTruncated);
+    };
     try {
       let extra = `&tz=${new Date().getTimezoneOffset()}`;
       if (range === 'today') extra += `&from=${encodeURIComponent(startOfLocalDay().toISOString())}`;
@@ -147,13 +154,10 @@ export default function ButtonClicksPage() {
         t.setDate(t.getDate() + 1); // include the whole last day
         extra += `&from=${encodeURIComponent(f.toISOString())}&to=${encodeURIComponent(t.toISOString())}`;
       }
-      const res = await fetch(`/api/button-clicks?days=${range}${extra}`);
+      const res = await cachedGet(`/api/button-clicks?days=${range}${extra}`, { freshMs: 60_000, cache, onStale: show });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-      setSummary(data.summary);
-      setRecent(data.recent ?? []);
-      setDaily(data.daily ?? []);
-      setDailyTruncated(!!data.dailyTruncated);
+      show(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load');
     } finally {
@@ -162,7 +166,7 @@ export default function ButtonClicksPage() {
   }, []);
 
   useEffect(() => {
-    if (days !== 'custom') load(days);
+    if (days !== 'custom') void load(days, undefined, undefined, true);
   }, [days, load]);
 
   const customValid = !!customFrom && !!customTo && customFrom <= customTo;

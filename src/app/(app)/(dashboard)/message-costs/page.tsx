@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/hint';
 import { DateRangePicker, downloadCsv, presetRange, rangeText, type DateRange } from '@/components/insights/date-range-picker';
 import { cn } from '@/lib/utils';
+import { cachedGet, rangeKey } from '@/lib/cache/request-cache';
 
 type Cat = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION' | 'SERVICE' | 'OTHER';
 interface Cell {
@@ -57,12 +58,12 @@ export default function MessageCostsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (r: DateRange) => {
+  const load = useCallback(async (r: DateRange, cache = false) => {
     setLoading(true);
     setError(null);
     try {
       const q = new URLSearchParams({ from: r.from.toISOString(), to: r.to.toISOString(), tz: String(new Date().getTimezoneOffset()) });
-      const res = await fetch(`/api/insights/message-costs?${q}`);
+      const res = await cachedGet(`/api/insights/message-costs?${q}`, { freshMs: 180_000, cache, key: `costs|${rangeKey(r.from, r.to)}`, onStale: setData });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.error || `Could not load (${res.status})`);
       setData(json);
@@ -74,7 +75,7 @@ export default function MessageCostsPage() {
   }, []);
 
   useEffect(() => {
-    void load(range);
+    void load(range, true);
   }, [range, load]);
 
   const money = useMemo(() => {
