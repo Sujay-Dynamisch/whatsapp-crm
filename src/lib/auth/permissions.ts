@@ -205,6 +205,8 @@ const CALLER_PLAYGROUND: { prefix: string; exact?: boolean }[] = [
   { prefix: '/api/ai/assistant', exact: true },
   { prefix: '/api/ai/playground', exact: true },
   { prefix: '/api/ai/playground/upload', exact: true },
+  // Their own chat history (each person sees only their own).
+  { prefix: '/api/ai/chats' },
 ];
 
 export function isCallerPlaygroundPath(pathname: string): boolean {
@@ -213,7 +215,7 @@ export function isCallerPlaygroundPath(pathname: string): boolean {
 
 /** POSTs that only read (generate / translate) — allowed with View. */
 // The Playground only generates replies (and reads files): usable with View.
-const READ_POSTS = ['/api/messages/translate', '/api/ai/draft', '/api/ai/playground', '/api/ai/assistant'];
+const READ_POSTS = ['/api/messages/translate', '/api/ai/draft', '/api/ai/playground', '/api/ai/assistant', '/api/ai/chats'];
 
 function matches(pathname: string, prefix: string, exact?: boolean): boolean {
   return pathname === prefix || (!exact && pathname.startsWith(`${prefix}/`));

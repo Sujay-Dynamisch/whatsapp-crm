@@ -44,7 +44,7 @@ export function HealthBanner() {
       if (!cancelled && res?.ok) setHealth(await res.json());
     };
     void poll();
-    const id = setInterval(() => void poll(), POLL_MS);
+    const id = setInterval(() => document.visibilityState === "visible" && void poll(), POLL_MS);
 
     const supabase = createClient();
     const channel = supabase

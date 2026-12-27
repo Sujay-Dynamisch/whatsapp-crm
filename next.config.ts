@@ -79,6 +79,10 @@ const nextConfig: NextConfig = {
   output: "standalone",
   experimental: {
     turbopackPluginRuntimeStrategy: "workerThreads",
+    // Going back to a page reuses its empty shell for 2 minutes instead of
+    // asking the server for it again. The shell holds no customer data: every
+    // page loads that itself.
+    staleTimes: { dynamic: 120 },
     cpus: 4,
   },
   // Stop `next dev` from overwriting the repo's hand-written AGENTS.md.

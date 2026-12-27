@@ -2,6 +2,8 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { featureDisabledBody, featureForPath, isFeatureEnabled } from '@/lib/features'
 import { accessVerdict, areaForPath, isCallerPlaygroundPath, parseAccess } from '@/lib/auth/permissions'
+import { rememberFor } from '@/lib/auth/short-memory'
+import { SESSION_START_COOKIE, sessionStartCookie, sessionVerdict, isTransientAuthError, hasAuthCookie } from '@/lib/auth/session-policy'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
@@ -25,9 +27,28 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  // getClaims() checks the token's signature here, with Supabase's public key,
+  // instead of asking the Auth server on every page and API request (it asks
+  // only when the project still signs with a shared secret).
+  const { data: verified, error: claimsError } = await supabase.auth.getClaims()
+  const claims = verified?.claims
+  let user = claims?.sub ? { id: claims.sub, email: claims.email as string | undefined } : null
+  let authError = claimsError
+  // A signature stays good for up to an hour after a sign-out elsewhere, so
+  // pages also ask the Auth server, at most every 20 s per login. API routes
+  // ask it themselves.
+  if (user && !request.nextUrl.pathname.startsWith('/api/')) {
+    const live = await rememberFor(`login:${claims?.session_id ?? user.id}`, async () => {
+      const r = await supabase.auth.getUser()
+      return { data: r.data.user?.id ?? null, error: r.error }
+    })
+    if (live.data !== user.id) {
+      user = null
+      authError = live.error as typeof authError
+    }
+  }
 
-  // getUser() transparently refreshes an expired access token, which
+  // getClaims() transparently refreshes an expired access token, which
   // ROTATES the refresh token and writes the new cookies onto
   // `supabaseResponse` via setAll() above. Any response we return in
   // place of `supabaseResponse` (every redirect / JSON branch below)
@@ -42,6 +63,37 @@ export async function middleware(request: NextRequest) {
       response.cookies.set(cookie)
     })
     return response
+  }
+
+  // Couldn't reach Supabase Auth (network blip, 5xx, rate limit) while the
+  // browser still holds a session: that is NOT a sign-out. Let the request
+  // through unchanged — route handlers verify the user themselves and the
+  // database policies still apply — instead of bouncing to /login.
+  if (!user && isTransientAuthError(authError) && hasAuthCookie(request.cookies.getAll())) {
+    console.warn('[middleware] auth check unavailable, keeping the session:', authError?.message)
+    return supabaseResponse
+  }
+
+  // Session lifetime: signed in until they sign out, at most 30 days from
+  // the sign-in (src/lib/auth/session-policy.ts).
+  const started = request.cookies.get(SESSION_START_COOKIE)?.value
+  const verdict = sessionVerdict(user?.id ?? null, started, Date.now())
+  if (verdict === 'expired') {
+    await supabase.auth.signOut({ scope: 'local' })
+    supabaseResponse.cookies.set(SESSION_START_COOKIE, '', { path: '/', maxAge: 0 })
+    user = null
+    if (request.nextUrl.pathname.startsWith('/api/')) {
+      return withRefreshedCookies(NextResponse.json({ error: 'Session expired — please sign in again' }, { status: 401 }))
+    }
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    url.search = '?expired=1'
+    return withRefreshedCookies(NextResponse.redirect(url))
+  } else if (verdict === 'start' && user) {
+    const c = sessionStartCookie(user.id, Date.now())
+    supabaseResponse.cookies.set(c.name, c.value, c.options)
+  } else if (verdict === 'clear') {
+    supabaseResponse.cookies.set(SESSION_START_COOKIE, '', { path: '/', maxAge: 0 })
   }
 
   // Root page - redirect admin to /admin and regular users to /dashboard
@@ -118,7 +170,7 @@ export async function middleware(request: NextRequest) {
   // outage here can't unlock writes.
   const feature = user ? featureForPath(request.nextUrl.pathname) : null
   if (feature) {
-    const { data: disabled, error } = await supabase.rpc('my_disabled_features')
+    const { data: disabled, error } = await rememberFor(`features:${user!.id}`, () => supabase.rpc('my_disabled_features'))
     if (error) {
       console.error('[middleware] feature lookup failed:', error.message)
     } else if (!isFeatureEnabled(disabled as string[] | null, feature)) {
@@ -137,7 +189,7 @@ export async function middleware(request: NextRequest) {
   // Custom roles (migration 062): None → blocked, View → no API writes.
   const area = user ? areaForPath(request.nextUrl.pathname) : null
   if (area) {
-    const { data: access, error } = await supabase.rpc('my_permissions')
+    const { data: access, error } = await rememberFor(`permissions:${user!.id}`, () => supabase.rpc('my_permissions'))
     if (error) {
       // Before 062 (or a lookup hiccup) the database policies still apply.
       if (!/my_permissions/.test(error.message)) console.error('[middleware] permission lookup failed:', error.message)
@@ -145,7 +197,7 @@ export async function middleware(request: NextRequest) {
       let verdict = accessVerdict(parseAccess(access), request.nextUrl.pathname, request.method)
       // Callers may use the AI Playground even when their role hides AI.
       if (!verdict.ok && isCallerPlaygroundPath(request.nextUrl.pathname)) {
-        const { data: scoped } = await supabase.rpc('my_caller_restricted')
+        const { data: scoped } = await rememberFor(`scoped:${user!.id}`, () => supabase.rpc('my_caller_restricted'))
         if (scoped === true) verdict = { ok: true }
       }
       if (!verdict.ok) {

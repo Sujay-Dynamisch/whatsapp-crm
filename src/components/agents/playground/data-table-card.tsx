@@ -5,6 +5,7 @@
 
 import { useMemo, useState } from 'react';
 import { Download, FileText, Maximize2, Search, Table2 } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -18,6 +19,8 @@ export interface DataTable {
   columns: { key: string; label: string }[];
   rows: Record<string, Cell>[];
   total: number;
+  /** A reopened chat: rows in the saved file (only the first ones are here). */
+  saved?: number;
 }
 
 const PREVIEW_ROWS = 8;
@@ -90,8 +93,26 @@ function Grid({ t, rows }: { t: DataTable; rows: Record<string, Cell>[] }) {
   );
 }
 
-export function DataTableCard({ table }: { table: DataTable }) {
+export function DataTableCard({ table: given, loadAll }: { table: DataTable; loadAll?: () => Promise<DataTable['rows']> }) {
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState<DataTable['rows'] | null>(null);
+  const [loadingAll, setLoadingAll] = useState(false);
+  const table = useMemo(() => (all ? { ...given, rows: all } : given), [given, all]);
+  const partial = !all && !!loadAll && (given.saved ?? 0) > given.rows.length;
+  /** Every row, read from the saved file the first time it is needed. */
+  const whole = async (then: (t: DataTable) => void) => {
+    if (!partial) return then(table);
+    setLoadingAll(true);
+    try {
+      const rows = await loadAll!();
+      setAll(rows);
+      then({ ...given, rows });
+    } catch {
+      toast.error('Could not load the full table. Try again.');
+    } finally {
+      setLoadingAll(false);
+    }
+  };
   const [q, setQ] = useState('');
   const { rows: filtered, note: searchNote } = useMemo(
     () =>
@@ -105,10 +126,10 @@ export function DataTableCard({ table }: { table: DataTable }) {
 
   const actions = (
     <div className="flex items-center gap-1">
-      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => downloadCsv(table)} disabled={!table.rows.length}>
+      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => void whole(downloadCsv)} disabled={!table.rows.length || loadingAll}>
         <Download className="mr-1 size-3.5" /> CSV
       </Button>
-      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => downloadPdf(table)} disabled={!table.rows.length}>
+      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => void whole(downloadPdf)} disabled={!table.rows.length || loadingAll}>
         <FileText className="mr-1 size-3.5" /> PDF
       </Button>
     </div>
@@ -126,7 +147,7 @@ export function DataTableCard({ table }: { table: DataTable }) {
         </p>
         <div className="flex items-center gap-1">
           {actions}
-          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setOpen(true)} aria-label="Maximize table">
+          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={loadingAll} onClick={() => void whole(() => setOpen(true))} aria-label="Maximize table">
             <Maximize2 className="size-3.5" />
           </Button>
         </div>
@@ -139,8 +160,8 @@ export function DataTableCard({ table }: { table: DataTable }) {
         </div>
       )}
       {table.rows.length > PREVIEW_ROWS && (
-        <button type="button" onClick={() => setOpen(true)} className="w-full border-t border-border/70 px-3 py-2 text-xs font-medium text-primary hover:bg-muted/40">
-          Show all {table.rows.length.toLocaleString('en-IN')} rows
+        <button type="button" disabled={loadingAll} onClick={() => void whole(() => setOpen(true))} className="w-full border-t border-border/70 px-3 py-2 text-xs font-medium text-primary hover:bg-muted/40">
+          {loadingAll ? 'Loading every row…' : `Show all ${(partial ? given.saved! : table.rows.length).toLocaleString('en-IN')} rows`}
         </button>
       )}
 

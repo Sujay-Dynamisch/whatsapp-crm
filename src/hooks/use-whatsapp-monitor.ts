@@ -30,7 +30,7 @@ export function useWhatsAppMonitor(enabled: boolean) {
       if (!cancelled && res?.ok) setData(await res.json());
     };
     void load();
-    const id = setInterval(() => void load(), POLL_MS);
+    const id = setInterval(() => document.visibilityState === "visible" && void load(), POLL_MS);
     const onChange = () => void load();
     window.addEventListener(CHANGED, onChange);
     return () => {

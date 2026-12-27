@@ -50,6 +50,7 @@ import { useIncrementalList } from '@/hooks/use-incremental-list';
 import type { PaymentStatus } from '@/lib/payments/status';
 import { SearchNote } from '@/components/search/search-note';
 import type { SearchNote as Note } from '@/lib/search/smart';
+import { cachedGet } from '@/lib/cache/request-cache';
 
 type Status = PaymentStatus;
 type Filter = Status | 'all';
@@ -137,13 +138,13 @@ export default function PaymentsPage() {
     return () => clearTimeout(id);
   }, [query]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cache = false) => {
     setLoading(true);
     try {
       const qs = new URLSearchParams({ status: filter, tz: String(new Date().getTimezoneOffset()) });
       if (search) qs.set('q', search);
       if (caller) qs.set('caller', caller);
-      const res = await fetch(`/api/payments?${qs}`);
+      const res = await cachedGet(`/api/payments?${qs}`, { freshMs: 20_000, cache, onStale: setData });
       const json = await res.json().catch(() => ({}));
       if (res.status === 404 && json?.error === 'not_enabled') {
         setNotEnabled(true);
@@ -160,7 +161,7 @@ export default function PaymentsPage() {
   }, [filter, search, caller, t]);
 
   useEffect(() => {
-    void load();
+    void load(true);
   }, [load]);
 
   // Back on this tab (e.g. from the chat): show what changed meanwhile.

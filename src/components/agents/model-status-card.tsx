@@ -60,7 +60,7 @@ export function ModelStatusCard() {
 
   useEffect(() => {
     void load();
-    const id = setInterval(load, 60_000);
+    const id = setInterval(() => document.visibilityState === 'visible' && void load(), 60_000);
     return () => clearInterval(id);
   }, [load]);
 

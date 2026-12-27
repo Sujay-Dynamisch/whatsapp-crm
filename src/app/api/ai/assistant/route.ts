@@ -12,6 +12,7 @@ import {
   messagesLeft,
   spendMessage,
 } from '@/lib/ai/assistant/access'
+import { dropQuestion, parseQuestion, saveAnswer, saveQuestion } from '@/lib/ai/chats/store'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
 
 // Up to three model calls (plan, answer, one more look).
@@ -40,7 +41,8 @@ export async function GET() {
  * 10 messages a day). The ChatGPT-style Assistant in Agents → Playground:
  * answers through read-only tools (lib/ai/assistant), can ask a clarifying
  * question, and returns tables / number cards.
- * Body: { messages: [{role, content}], tzOffset: Date#getTimezoneOffset() }
+ * Body: { messages: [{role, content}], tzOffset: Date#getTimezoneOffset(),
+ *         chat?: { id, messageId, text, files } } — saved in the chat history (123).
  */
 export async function POST(request: Request) {
   try {
@@ -82,15 +84,26 @@ export async function POST(request: Request) {
       if (left < 0) return NextResponse.json({ ...limitReachedBody, left: 0 }, { status: 429 })
     }
 
+    const q = parseQuestion(body?.chat, messages[messages.length - 1].content)
+    const chat = q ? await saveQuestion(db, a, 'assistant', q) : null
     try {
       const reply = await runAssistant({
         config,
         ctx: { db, accountId: a.accountId, tzOffsetMin, callerId: a.scope === 'caller' ? a.userId : undefined },
         messages,
       })
-      return NextResponse.json({ ...reply, left })
+      const answerId = chat
+        ? await saveAnswer(db, chat, {
+            content: reply.text || '',
+            // The AI sees its own words plus the question it asked.
+            payload: [reply.text, reply.ask?.question].filter(Boolean).join('\n\n') || '(shown the data)',
+            reply,
+          })
+        : null
+      return NextResponse.json({ ...reply, left, saved: chat ? { chatId: chat.id, title: chat.title, answerId } : null })
     } catch (err) {
       if (a.scope === 'caller') await giveBackMessage(a.accountId, a.userId, db)
+      if (chat && q) await dropQuestion(db, chat, q.messageId)
       throw err
     }
   } catch (err) {

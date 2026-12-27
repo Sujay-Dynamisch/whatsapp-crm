@@ -9,6 +9,7 @@ import { generateReply } from '@/lib/ai/generate'
 import { buildLiveContext } from '@/lib/ai/live-context'
 import { buildSystemPrompt } from '@/lib/ai/defaults'
 import { latestUserMessage } from '@/lib/ai/query'
+import { dropQuestion, parseQuestion, saveAnswer, saveQuestion } from '@/lib/ai/chats/store'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
 import { getT } from '@/lib/i18n/translate'
 
@@ -25,7 +26,8 @@ const MAX_TURNS = 20
  * `auto_reply` system prompt + the configured provider — so what you see
  * here is what a real customer would get. Reads the config even when the
  * master switch is off (requireActive:false) so you can try it before
- * going live. Stateless: the client sends the running transcript each turn.
+ * going live. The client sends the running transcript each turn, plus
+ * `chat` { id, messageId, text, files } to keep it in the chat history (123).
  */
 export async function POST(request: Request) {
   try {
@@ -90,6 +92,9 @@ export async function POST(request: Request) {
       if (left < 0) return NextResponse.json({ ...limitReachedBody, left: 0 }, { status: 429 })
     }
 
+    const q = parseQuestion(body?.chat, messages[messages.length - 1].content)
+    const db = supabaseAdmin()
+    const chat = q ? await saveQuestion(db, access, 'bot', q) : null
     try {
     const knowledge = await retrieveKnowledge(
       supabase,
@@ -106,9 +111,11 @@ export async function POST(request: Request) {
     })
 
     const { text, handoff } = await generateReply({ config, systemPrompt, messages })
-    return NextResponse.json({ reply: text, handoff, left })
+    const answerId = chat ? await saveAnswer(db, chat, { content: text || '', payload: text || '…', handoff }) : null
+    return NextResponse.json({ reply: text, handoff, left, saved: chat ? { chatId: chat.id, title: chat.title, answerId } : null })
     } catch (err) {
       if (isCaller) await giveBackMessage(accountId, userId)
+      if (chat && q) await dropQuestion(db, chat, q.messageId)
       throw err
     }
   } catch (err) {

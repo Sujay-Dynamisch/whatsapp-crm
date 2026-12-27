@@ -51,6 +51,7 @@ import { TrashButton } from '@/components/trash/trash-sheet';
 import { NotOnWhatsappPanel } from '@/components/callbacks/not-on-whatsapp-panel';
 import { SearchNote } from '@/components/search/search-note';
 import type { SearchNote as Note } from '@/lib/search/smart';
+import { cachedGet } from '@/lib/cache/request-cache';
 type Status = 'new' | 'called' | 'no_answer' | 'done';
 type StatusFilter = 'open' | 'priority' | Status | 'all';
 type DayFilter = 'today' | 'yesterday' | 'week' | 'all';
@@ -189,7 +190,7 @@ export default function CallbacksPage() {
     return () => clearTimeout(id);
   }, [query]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cache = false) => {
     setLoading(true);
     try {
       const qs = new URLSearchParams({ tz: String(new Date().getTimezoneOffset()) });
@@ -198,7 +199,7 @@ export default function CallbacksPage() {
       if (from) qs.set('from', from);
       if (to) qs.set('to', to);
       if (search) qs.set('q', search);
-      const res = await fetch(`/api/callbacks?${qs}`);
+      const res = await cachedGet(`/api/callbacks?${qs}`, { freshMs: 20_000, cache, onStale: setData });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         toast.error(json?.error || t('loadFailed'));
@@ -211,7 +212,7 @@ export default function CallbacksPage() {
   }, [statusFilter, dayFilter, search, t]);
 
   useEffect(() => {
-    void load();
+    void load(true);
   }, [load]);
 
   // Next page from the server (the API sends 60 at a time).

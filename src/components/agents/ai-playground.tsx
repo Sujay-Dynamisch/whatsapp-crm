@@ -10,7 +10,7 @@
 // Files (image, PDF, text/CSV, voice) are turned into text by
 // POST /api/ai/playground/upload and sent with the message.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import {
@@ -22,6 +22,7 @@ import {
   Copy,
   FileText,
   HelpCircle,
+  History,
   Image as ImageIcon,
   Loader2,
   Mic,
@@ -35,8 +36,10 @@ import {
   X,
 } from 'lucide-react';
 
+import { ChatHistory } from '@/components/agents/playground/chat-history';
 import { draftNote } from '@/lib/ai/assistant/app-note';
 import type { MessageDraft } from '@/lib/ai/assistant/message-drafts';
+import { ANSWER_WAIT_MS, type SavedMessage } from '@/lib/ai/chats/types';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Markdown } from '@/components/agents/playground/markdown';
@@ -86,7 +89,19 @@ interface Turn {
   /** What happened to each message card (by its place in reply.drafts). */
   draftResults?: Record<number, DraftResult>;
   handoff?: boolean;
+  /** Saved in the chat history under this turn's id. */
+  saved?: boolean;
+  /** Loaded from the history, not answered on this screen. */
+  old?: boolean;
+  seq?: number;
 }
+
+/** The open chat of a mode. id null: a new chat, not saved yet. */
+interface OpenChat {
+  id: string | null;
+  hasMore: boolean;
+}
+const NEW_CHAT: OpenChat = { id: null, hasMore: false };
 
 const ACCEPT = 'image/*,application/pdf,.pdf,text/*,.csv,.txt,.md,.json,audio/*,.ogg,.opus,.mp3,.m4a,.wav,.webm';
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -121,6 +136,28 @@ function filePayload(mode: Mode, a: Attachment): string {
   if (a.kind === 'audio') return text;
   if (a.kind === 'image') return `[Customer sent an image: ${text}]`;
   return `[Customer sent a document "${a.name}": ${text}]`;
+}
+
+function fromSaved(m: SavedMessage): Turn {
+  const results = Object.entries(m.draft_results ?? {}).map(([i, r]) => [
+    i,
+    // The page closed while it was being sent: nobody saw how it ended.
+    r.state === 'sending' ? { ...r, state: 'unknown' as const } : r,
+  ]);
+  const r = m.reply as Partial<AssistantReply> | null;
+  return {
+    id: m.id,
+    role: m.role,
+    content: m.content,
+    payload: m.payload || m.content || '…',
+    files: (m.files as Turn['files']) ?? undefined,
+    reply: r ? { text: r.text ?? '', ask: r.ask ?? null, suggestions: r.suggestions ?? [], tables: r.tables ?? [], stats: r.stats ?? [], notes: r.notes ?? [], drafts: r.drafts } : undefined,
+    draftResults: Object.fromEntries(results),
+    handoff: m.handoff,
+    saved: true,
+    old: true,
+    seq: m.seq,
+  };
 }
 
 /** What the AI sees of a turn: its text, plus what really happened to its message cards. */
@@ -182,6 +219,20 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
   const outOfMessages = isCaller && left !== null && left <= 0;
   const [chats, setChats] = useState<Record<Mode, Turn[]>>({ assistant: [], bot: [] });
   const turns = chats[mode];
+  /** Scroll down for a new message only, not when earlier ones are added on top. */
+  const lastId = turns[turns.length - 1]?.id;
+  const [openChats, setOpenChats] = useState<Record<Mode, OpenChat>>({ assistant: NEW_CHAT, bot: NEW_CHAT });
+  const open = openChats[mode];
+  /** null: not known yet; false: chats can't be saved (migration 123). */
+  const [historyOk, setHistoryOk] = useState<boolean | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [listVersion, setListVersion] = useState(0);
+  const [opening, setOpening] = useState(false);
+  /** The last question has no answer yet: when we may stop waiting for it. */
+  const [waitUntil, setWaitUntil] = useState<number | null>(null);
+  /** Goes up whenever another chat is shown: a late answer for the old one is dropped. */
+  const view = useRef(0);
+  const cardQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [input, setInput] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [sending, setSending] = useState(false);
@@ -195,7 +246,7 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [turns, sending]);
+  }, [lastId, sending]);
 
   // Grow the textarea with its content (up to ~8 lines).
   useEffect(() => {
@@ -206,6 +257,112 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
   }, [input]);
 
   const setTurns = (fn: (prev: Turn[]) => Turn[]) => setChats((c) => ({ ...c, [mode]: fn(c[mode]) }));
+
+  /** Read a saved chat (or its earlier messages). Returns what came, null when it failed. */
+  const readChat = useCallback(async (id: string, before?: number) => {
+    const res = await fetch(`/api/ai/chats/${id}${before ? `?before=${before}` : ''}`).catch(() => null);
+    if (!res?.ok) return res?.status === 404 ? ('gone' as const) : null;
+    return (await res.json().catch(() => null)) as { chat: { id: string; mode: Mode }; messages: SavedMessage[]; hasMore: boolean; now: string } | null;
+  }, []);
+
+  /** The chat is in the address, so a reload or crash comes back to it. */
+  const setAddress = (id: string | null) => {
+    const u = new URL(window.location.href);
+    if (id) u.searchParams.set('chat', id);
+    else u.searchParams.delete('chat');
+    window.history.replaceState(window.history.state, '', u);
+  };
+
+  const openChat = useCallback(
+    async (id: string, quiet = false): Promise<boolean> => {
+      const mine = quiet ? view.current : ++view.current;
+      if (!quiet) setOpening(true);
+      try {
+        const d = await readChat(id);
+        if (mine !== view.current) return true;
+        if (!d || d === 'gone') {
+          if (!quiet) toast.error(d === 'gone' ? 'This chat no longer exists' : 'Could not open the chat. Try again.');
+          if (d === 'gone') {
+            setAddress(null);
+            setWaitUntil(null);
+          }
+          return false;
+        }
+        const m = d.chat.mode;
+        setMode(m);
+        setChats((c) => ({ ...c, [m]: d.messages.map(fromSaved) }));
+        setOpenChats((o) => ({ ...o, [m]: { id, hasMore: d.hasMore } }));
+        setAddress(id);
+        setHistoryOpen(false);
+        const lastOne = d.messages[d.messages.length - 1];
+        // The server keeps working after a page closes: wait for that answer.
+        const waited = lastOne?.role === 'user' ? Date.parse(d.now) - Date.parse(lastOne.created_at) : null;
+        setWaitUntil(waited === null ? null : Date.now() + Math.max(0, ANSWER_WAIT_MS - waited));
+        return true;
+      } finally {
+        if (!quiet && mine === view.current) setOpening(false);
+      }
+    },
+    [readChat],
+  );
+
+  // Reload, crash or a second visit: back to the chat in the address.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('chat');
+    if (id) void openChat(id);
+  }, [openChat]);
+
+  const lastTurn = turns[turns.length - 1];
+  const unanswered = !sending && !!lastTurn?.saved && lastTurn.role === 'user';
+  const waiting = unanswered && waitUntil !== null;
+  useEffect(() => {
+    if (!waiting || !open.id) return;
+    const left = waitUntil! - Date.now();
+    const id = setTimeout(() => {
+      if (left <= 0) setWaitUntil(null);
+      else void openChat(open.id!, true).then((ok) => !ok && setWaitUntil((w) => (w === null ? null : w - 1)));
+    }, Math.min(4000, Math.max(0, left)));
+    return () => clearTimeout(id);
+  }, [waiting, waitUntil, open.id, openChat, turns]);
+
+  const newChat = () => {
+    view.current++;
+    setOpening(false);
+    setChats((c) => ({ ...c, [mode]: [] }));
+    setOpenChats((o) => ({ ...o, [mode]: NEW_CHAT }));
+    setWaitUntil(null);
+    setAddress(null);
+    setHistoryOpen(false);
+  };
+
+  const showEarlier = async () => {
+    const first = turns[0]?.seq;
+    if (!open.id || !first) return;
+    setOpening(true);
+    const d = await readChat(open.id, first);
+    setOpening(false);
+    if (!d || d === 'gone') return void toast.error('Could not load earlier messages');
+    setChats((c) => ({ ...c, [mode]: [...d.messages.map(fromSaved), ...c[mode]] }));
+    setOpenChats((o) => ({ ...o, [mode]: { ...o[mode], hasMore: d.hasMore } }));
+  };
+
+  /** Keep in the saved chat what happened to a message card. false: could not reach the server. */
+  const saveCard = (turn: Turn, index: number, result: DraftResult | undefined): Promise<boolean> => {
+    const chatId = open.id;
+    if (!turn.saved || !chatId) return Promise.resolve(true);
+    // One after the other: two cards of one answer share a saved record.
+    const job = cardQueue.current.then(async () => {
+    const res = await fetch(`/api/ai/chats/${chatId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card: { messageId: turn.id, index, result: result ?? null } }),
+    }).catch(() => null);
+    // 404: the chat was deleted elsewhere, so there is nothing to keep.
+    return !!res && (res.ok || res.status === 404);
+    });
+    cardQueue.current = job;
+    return job;
+  };
 
   async function readFile(file: File): Promise<{ kind: FileKind; text: string }> {
     if (file.size > MAX_BYTES) throw new Error('Files can be up to 4 MB');
@@ -284,9 +441,12 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
     }
 
     const payload = [...ready.map((a) => filePayload(mode, a)), text].filter(Boolean).join('\n\n');
-    const userTurn: Turn = { id: uid(), role: 'user', content: text, payload, files: ready.map((a) => ({ name: a.name, kind: a.kind })) };
+    const userTurn: Turn = { id: crypto.randomUUID(), role: 'user', content: text, payload, files: ready.map((a) => ({ name: a.name, kind: a.kind })) };
     const history = [...turns, userTurn];
     const sendMode = mode;
+    const chatId = open.id ?? crypto.randomUUID();
+    view.current++;
+    setWaitUntil(null);
     // By id, not by snapshot: a message card may be sent while the AI is thinking.
     const undo = () => setChats((c) => ({ ...c, [sendMode]: c[sendMode].filter((x) => x.id !== userTurn.id) }));
     setTurns((prev) => [...prev, userTurn]);
@@ -302,6 +462,7 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
         body: JSON.stringify({
           messages: history.map((x) => ({ role: x.role, content: turnPayload(x) })),
           tzOffset: new Date().getTimezoneOffset(),
+          chat: historyOk === false ? undefined : { id: chatId, messageId: userTurn.id, text, files: userTurn.files },
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -312,19 +473,32 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
         if (!override) setInput(text);
         return;
       }
+      const kept = d.saved as { chatId: string; answerId: string | null } | null | undefined;
+      if (kept) {
+        setChats((c) => ({ ...c, [sendMode]: c[sendMode].map((x) => (x.id === userTurn.id ? { ...x, saved: true } : x)) }));
+        setOpenChats((o) => ({ ...o, [sendMode]: { ...o[sendMode], id: kept.chatId } }));
+        setAddress(kept.chatId);
+        setListVersion((v) => v + 1);
+      }
+      const answer = { id: kept?.answerId ?? uid(), saved: !!kept?.answerId };
       const reply: Turn =
         sendMode === 'assistant'
           ? {
-              id: uid(),
+              ...answer,
               role: 'assistant',
               content: (d as AssistantReply).text || '',
               // The AI sees its own words plus the question it asked.
               payload: [(d as AssistantReply).text, (d as AssistantReply).ask?.question].filter(Boolean).join('\n\n') || '(shown the data)',
               reply: d as AssistantReply,
             }
-          : { id: uid(), role: 'assistant', content: d.reply || '', payload: d.reply || '…', handoff: Boolean(d.handoff) };
+          : { ...answer, role: 'assistant', content: d.reply || '', payload: d.reply || '…', handoff: Boolean(d.handoff) };
       setChats((c) => ({ ...c, [sendMode]: [...c[sendMode], reply] }));
     } catch {
+      // The connection broke, but the server may have the question already.
+      if (historyOk !== false && (await openChat(chatId, true))) {
+        setListVersion((v) => v + 1);
+        return;
+      }
       toast.error(t('unreachable'));
       undo();
       if (!override) setInput(text);
@@ -457,10 +631,42 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
     </div>
   );
 
+  const history = historyOk !== false && (
+    <ChatHistory
+      mode={mode}
+      activeId={open.id}
+      refresh={listVersion}
+      disabled={sending || opening}
+      onOpen={(id) => void openChat(id)}
+      onNew={newChat}
+      onDeleted={(id) => id === open.id && newChat()}
+      onAvailable={setHistoryOk}
+    />
+  );
+
   return (
-    <div className="flex h-[calc(100dvh-15rem)] min-h-[560px] flex-col overflow-hidden rounded-2xl border border-border bg-card">
+    <div className="relative flex h-[calc(100dvh-15rem)] min-h-[560px] overflow-hidden rounded-2xl border border-border bg-card">
+      {historyOk !== false && (
+        <>
+          {historyOpen && <button type="button" aria-label="Close chat list" onClick={() => setHistoryOpen(false)} className="absolute inset-0 z-20 bg-black/30 lg:hidden" />}
+          <aside
+            className={cn(
+              'w-64 shrink-0 border-r border-border bg-card lg:static lg:block',
+              historyOpen ? 'absolute inset-y-0 left-0 z-30 block shadow-xl lg:shadow-none' : 'hidden',
+            )}
+          >
+            {history}
+          </aside>
+        </>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5">
+        {historyOk !== false && (
+          <button type="button" onClick={() => setHistoryOpen(true)} aria-label="Your chats" className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden">
+            <History className="size-4" />
+          </button>
+        )}
         <div className="inline-flex rounded-full border border-border bg-muted/50 p-0.5">
           {(
             [
@@ -471,9 +677,12 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
             <button
               key={m}
               type="button"
-              disabled={sending}
+              disabled={sending || opening}
               onClick={() => {
+                view.current++;
                 setMode(m);
+                setWaitUntil(null);
+                setAddress(openChats[m].id);
                 setFiles([]);
               }}
               className={cn(
@@ -497,13 +706,17 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
             {left} of {access?.limit ?? 10} left today
           </span>
         )}
-        <Button variant="ghost" size="sm" onClick={() => setTurns(() => [])} disabled={turns.length === 0 || sending} className="text-muted-foreground">
+        <Button variant="ghost" size="sm" onClick={newChat} disabled={turns.length === 0 || sending || opening} className="text-muted-foreground">
           <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> New chat
         </Button>
         </div>
       </div>
 
-      {turns.length === 0 ? (
+      {opening && turns.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" /> Opening your chat…
+        </div>
+      ) : turns.length === 0 ? (
         // Empty state: greeting + centred composer + example cards.
         <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8">
           <div className="w-full max-w-2xl">
@@ -551,6 +764,13 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
         <>
           <div ref={scrollRef} className="flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
+              {open.hasMore && (
+                <div className="text-center">
+                  <Button variant="ghost" size="sm" disabled={opening || sending} onClick={() => void showEarlier()} className="text-xs text-muted-foreground">
+                    {opening && <Loader2 className="mr-1.5 size-3 animate-spin" />} Show earlier messages
+                  </Button>
+                </div>
+              )}
               {turns.map((turn) =>
                 turn.role === 'user' ? (
                   <div key={turn.id} className="flex flex-col items-end gap-1.5">
@@ -585,14 +805,31 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
                         </div>
                       )}
 
-                      {turn.reply?.tables.map((tb, i) => <DataTableCard key={i} table={tb} />)}
+                      {turn.reply?.tables.map((tb, i) => (
+                        <DataTableCard
+                          key={i}
+                          table={tb}
+                          loadAll={
+                            tb.saved && open.id
+                              ? async () => {
+                                  const res = await fetch(`/api/ai/chats/${open.id}?table=${turn.id}&i=${i}`);
+                                  if (!res.ok) throw new Error('table');
+                                  return (await res.json()).rows as DataTable['rows'];
+                                }
+                              : undefined
+                          }
+                        />
+                      ))}
 
                       {turn.reply?.drafts?.map((d, i) => (
                         <MessageDraftCard
                           key={i}
                           draft={d}
                           result={turn.draftResults?.[i]}
-                          onResult={(r) =>
+                          old={turn.old}
+                          beforeSend={(r) => saveCard(turn, i, r)}
+                          onResult={(r) => {
+                            if (r?.state !== 'sending') void saveCard(turn, i, r);
                             setChats((c) => ({
                               ...c,
                               assistant: c.assistant.map((x) => {
@@ -602,8 +839,8 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
                                 else delete next[i];
                                 return { ...x, draftResults: next };
                               }),
-                            }))
-                          }
+                            }));
+                          }}
                         />
                       ))}
 
@@ -669,7 +906,18 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
                 ),
               )}
 
-              {sending && (
+              {unanswered && !waiting && (
+                <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                  This question did not get an answer.
+                  {lastTurn.content && !lastTurn.files?.length && (
+                    <Button variant="outline" size="sm" disabled={outOfMessages} onClick={() => void send(lastTurn.content)}>
+                      Ask again
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {(sending || waiting) && (
                 <div className="flex items-center gap-3">
                   <span className="flex size-7 shrink-0 items-center justify-center">
                     {mode === 'assistant' ? <SparkIcon className="size-6 animate-spin [animation-duration:3s]" /> : <Bot className="size-5 text-primary" />}
@@ -690,6 +938,7 @@ export function AiPlayground({ onGoToSetup, access }: { onGoToSetup?: () => void
           </div>
         </>
       )}
+      </div>
     </div>
   );
 }
