@@ -27,6 +27,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { SearchNote } from '@/components/search/search-note';
+import { smartFilter } from '@/lib/search/smart';
 
 interface ConversationListProps {
   activeConversationId: string | null;
@@ -234,7 +236,7 @@ export function ConversationList({
     return m;
   }, [tags]);
 
-  const filtered = useMemo(() => {
+  const { rows: filtered, note: searchNote } = useMemo(() => {
     let result = applyInboxFilter(conversations, filter, now, userId);
 
     // Contact-based filters (tags via OR logic, exact company match).
@@ -247,17 +249,12 @@ export function ConversationList({
       );
     }
 
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter((c) => {
-        const name = c.contact?.name?.toLowerCase() ?? "";
-        const phone = c.contact?.phone?.toLowerCase() ?? "";
-        const lastMsg = c.last_message_text?.toLowerCase() ?? "";
-        return name.includes(q) || phone.includes(q) || lastMsg.includes(q);
-      });
-    }
-
-    return result;
+    return smartFilter(result, search, {
+      text: (c) => [c.contact?.name, c.last_message_text],
+      phone: (c) => c.contact?.phone,
+      tags: (c) => c.contact?.tags ?? [],
+      names: (c) => [c.contact?.name],
+    });
   }, [conversations, filter, now, userId, search, selectedTagIds, selectedCompany]);
 
   // Draw rows as the user scrolls (the list can hold thousands of chats).
@@ -322,6 +319,7 @@ export function ConversationList({
           </div>
           <PageGuide module="inbox" compact />
         </div>
+        <SearchNote note={searchNote} />
 
         <div className="flex flex-wrap items-center gap-1">
           <DropdownMenu>

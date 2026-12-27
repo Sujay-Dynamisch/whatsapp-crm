@@ -10,6 +10,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 import { hasMinRole } from '@/lib/auth/roles';
 import { fetchAll } from '@/lib/supabase/fetch-all';
+import { applyContactSearch, contactEmbed, resolveContactSearch, searchNote } from '@/lib/search/contacts';
 
 interface Row {
   id: string;
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
     const isAdmin = hasMinRole(role, 'admin');
     const p = new URL(request.url).searchParams;
     const range = p.get('range') ?? 'all';
-    const search = (p.get('q') ?? '').replace(/[^\p{L}\p{N} +@.\-_]/gu, '').trim();
+    const search = await resolveContactSearch(supabase, accountId, p.get('q') ?? '');
 
     const monthStart = new Date();
     monthStart.setDate(1);
@@ -39,13 +40,12 @@ export async function GET(request: Request) {
     const page = (lo: number, hi: number) => {
       let q = supabase
         .from('conversions')
-        .select(`id, contact_id, caller_id, amount, source, note, converted_at, contacts${search ? '!inner' : ''}(name, phone)`)
+        .select(`id, contact_id, caller_id, amount, source, note, converted_at, ${contactEmbed(search, 'name, phone')}`)
         .eq('account_id', accountId)
         .order('converted_at', { ascending: false })
         .order('id');
       if (from) q = q.gte('converted_at', from);
-      if (search) q = q.or(`name.ilike.%${search}%,phone.ilike.%${search}%`, { referencedTable: 'contacts' });
-      return q.range(lo, hi);
+      return applyContactSearch(q, search, true).range(lo, hi);
     };
 
     const [listRes, all, { count: leads }, { data: people }, { data: tracking }] = await Promise.all([
@@ -125,6 +125,7 @@ export async function GET(request: Request) {
       byCaller,
       callers: isAdmin ? [...nameOf.entries()].map(([id, name]) => ({ id, name })) : [],
       conversions: rows,
+      search_note: searchNote(search),
     });
   } catch (error) {
     return toErrorResponse(error);

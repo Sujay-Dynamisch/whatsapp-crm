@@ -51,6 +51,8 @@ import { toast } from "sonner";
 import { SYSTEM_ADMIN_EMAIL } from "@/lib/auth/admin";
 import { AccountFeaturesDialog } from "@/components/admin/account-features-dialog";
 import { UserProfileSheet } from "@/components/admin/user-profile-sheet";
+import { SearchNote } from '@/components/search/search-note';
+import { smartFilter } from '@/lib/search/smart';
 
 export interface AdminUserRecord {
   id: string;
@@ -96,15 +98,8 @@ export function AdminUsersTable({
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
 
   // Filtered users
-  const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
-      const matchesSearch =
-        u.email.toLowerCase().includes(search.toLowerCase()) ||
-        u.fullName.toLowerCase().includes(search.toLowerCase()) ||
-        u.accountName.toLowerCase().includes(search.toLowerCase());
-
-      if (!matchesSearch) return false;
-
+  const { rows: filteredUsers, note: searchNote } = useMemo(() => {
+    const inRole = users.filter((u) => {
       if (roleFilter === "all") return true;
       if (roleFilter === "verified") return u.emailConfirmed;
       if (roleFilter === "owner") return u.accountRole === "owner";
@@ -113,6 +108,7 @@ export function AdminUsersTable({
 
       return true;
     });
+    return smartFilter(inRole, search, { text: (u) => [u.fullName, u.email, u.accountName] });
   }, [users, search, roleFilter]);
 
   const handleResetPassword = async () => {
@@ -226,6 +222,7 @@ export function AdminUsersTable({
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9 bg-card/60 border-border"
           />
+          <SearchNote note={searchNote} className="mt-1" />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

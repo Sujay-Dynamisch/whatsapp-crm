@@ -11,6 +11,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 import { NOT_ON_WHATSAPP_TAG } from '@/lib/contacts/not-on-whatsapp';
 import { PAYMENT_SCREENSHOT_TAG } from '@/lib/payments/screenshot';
+import { applyContactSearch, contactEmbed, resolveContactSearch, searchNote } from '@/lib/search/contacts';
 
 const STATUSES = ['new', 'called', 'no_answer', 'done'];
 const DAYS = 14;
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
     const status = p.get('status');
     const from = p.get('from');
     const to = p.get('to');
-    const search = (p.get('q') ?? '').replace(/[^\p{L}\p{N} +@.\-_]/gu, '').trim();
+    const search = await resolveContactSearch(supabase, accountId, p.get('q') ?? '');
     // Paged: the page loads PAGE rows, "Show more" asks for the next.
     const offset = Math.max(0, Math.floor(Number(p.get('offset')) || 0));
     const limit = Math.min(200, Math.max(1, Math.floor(Number(p.get('limit')) || 60)));
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
       let q = supabase
         .from('callback_requests')
         .select(
-          `id, contact_id, conversation_id, status, source, note, requested_at, handled_at, handled_by, no_answer_count, priority, source_kind, assigned_caller_id, ai_meta, evidence, note_by, note_at${extra}, contacts${search ? '!inner' : ''}(name, phone)`,
+          `id, contact_id, conversation_id, status, source, note, requested_at, handled_at, handled_by, no_answer_count, priority, source_kind, assigned_caller_id, ai_meta, evidence, note_by, note_at${extra}, ${contactEmbed(search, 'name, phone')}`,
           { count: offset === 0 ? 'exact' : undefined }
         )
         .eq('account_id', accountId)
@@ -98,8 +99,7 @@ export async function GET(request: Request) {
       else if (status && STATUSES.includes(status)) q = q.eq('status', status);
       if (from && !Number.isNaN(Date.parse(from))) q = q.gte('requested_at', from);
       if (to && !Number.isNaN(Date.parse(to))) q = q.lt('requested_at', to);
-      if (search) q = q.or(`name.ilike.%${search}%,phone.ilike.%${search}%`, { referencedTable: 'contacts' });
-      return q;
+      return applyContactSearch(q, search, true);
     };
     // scheduled_for (102 — the time the customer asked to be called); older DBs without it still work.
     type Row = ListRow;
@@ -156,6 +156,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       requests: await withNames(supabase, data ?? []),
       total,
+      search_note: searchNote(search),
       stats: { open: open ?? 0, priority: priority ?? 0, today, handled_today: handledToday ?? 0 },
       daily,
     });

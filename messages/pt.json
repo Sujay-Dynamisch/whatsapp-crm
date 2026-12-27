@@ -4229,5 +4229,9 @@
     "stopBalance": "Parar de acompanhar",
     "balanceStopped": "Acompanhamento do saldo interrompido",
     "balanceNote": "Estimativa: o saldo que você informa mais as cobranças que a Meta relata depois. Você recebe um aviso em 80% do limite. O relatório da Meta pode atrasar e não inclui impostos, então corrija o valor aqui quando for diferente."
+  },
+  "SmartSearch": {
+    "similar": "Nenhuma correspondência exata. Mostrando as mais parecidas.",
+    "tag": "Mostrando os contatos com a etiqueta “{tag}”."
   }
 }

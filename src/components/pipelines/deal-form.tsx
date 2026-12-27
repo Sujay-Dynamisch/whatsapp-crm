@@ -5,7 +5,9 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { CURRENCIES } from "@/lib/currency";
-import { contactSearchFilter } from "@/lib/contacts/search-filter";
+import { SearchNote } from "@/components/search/search-note";
+import { applyContactSearch, resolveContactSearch, searchNote, tagEmbed } from "@/lib/search/contacts";
+import type { SearchNote as Note } from "@/lib/search/smart";
 import {
   CONTACT_PICKER_LIMIT,
   withSelectedContact,
@@ -73,6 +75,7 @@ export function DealForm({
 
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [contactSearch, setContactSearch] = useState("");
+  const [contactNote, setContactNote] = useState<Note>(null);
   const [pickedContact, setPickedContact] = useState<Contact | null>(null);
   const contactSearchSeq = useRef(0);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -135,17 +138,16 @@ export function DealForm({
     if (!open || !accountId) return;
     const seq = ++contactSearchSeq.current;
     const timer = setTimeout(async () => {
-      let query = supabase
-        .from("contacts")
-        .select("*")
-        .eq("account_id", accountId)
+      const found = await resolveContactSearch(supabase, accountId, contactSearch);
+      const { data, error } = await applyContactSearch(
+        supabase.from("contacts").select(`*${tagEmbed(found)}`).eq("account_id", accountId),
+        found,
+      )
         .order("name")
         .limit(CONTACT_PICKER_LIMIT);
-      const filter = contactSearchFilter(contactSearch);
-      if (filter) query = query.or(filter);
-      const { data, error } = await query;
       if (seq !== contactSearchSeq.current || error) return;
-      setContacts((data ?? []) as Contact[]);
+      setContacts((data ?? []) as unknown as Contact[]);
+      setContactNote(searchNote(found));
     }, contactSearch ? 250 : 0);
     return () => clearTimeout(timer);
   }, [open, accountId, contactSearch, supabase]);
@@ -308,6 +310,7 @@ export function DealForm({
                 placeholder={t("searchContacts")}
                 className="border-border bg-muted text-foreground"
               />
+              <SearchNote note={contactNote} />
               <select
                 value={contactId}
                 onChange={(e) => {

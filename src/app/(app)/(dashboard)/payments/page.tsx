@@ -48,6 +48,8 @@ import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 import { useIncrementalList } from '@/hooks/use-incremental-list';
 import type { PaymentStatus } from '@/lib/payments/status';
+import { SearchNote } from '@/components/search/search-note';
+import type { SearchNote as Note } from '@/lib/search/smart';
 
 type Status = PaymentStatus;
 type Filter = Status | 'all';
@@ -86,6 +88,7 @@ interface Data {
   /** Delete, remove card, export, trash: admins, and callers for their own leads. */
   can_manage?: boolean;
   usual_price?: number | null;
+  search_note?: Note;
   stats: { pending: number; receipt: number; paid: number; closed: number; paid_today: number; amount_total: number; balance_due?: number; currency: string };
 }
 
@@ -374,6 +377,7 @@ export default function PaymentsPage() {
             </button>
           )}
         </div>
+        <SearchNote note={search ? data?.search_note : null} className="w-full sm:w-auto" />
         <div className="flex max-w-full gap-0.5 overflow-x-auto rounded-full border border-border bg-muted/40 p-0.5">
           {FILTERS.map((f) => {
             const count = f === 'all' ? undefined : stats?.[f];

@@ -49,6 +49,8 @@ import { CallbackNoteDialog } from '@/components/callbacks/callback-note-dialog'
 import { CallbackDetailsSheet } from '@/components/callbacks/callback-details-sheet';
 import { TrashButton } from '@/components/trash/trash-sheet';
 import { NotOnWhatsappPanel } from '@/components/callbacks/not-on-whatsapp-panel';
+import { SearchNote } from '@/components/search/search-note';
+import type { SearchNote as Note } from '@/lib/search/smart';
 type Status = 'new' | 'called' | 'no_answer' | 'done';
 type StatusFilter = 'open' | 'priority' | Status | 'all';
 type DayFilter = 'today' | 'yesterday' | 'week' | 'all';
@@ -87,6 +89,7 @@ interface Data {
   requests: CallbackRequest[];
   /** Matching requests on the server (the list is paged). */
   total?: number | null;
+  search_note?: Note;
   stats: { open: number; priority?: number; today: number; handled_today: number };
   daily: { date: string; count: number }[];
 }
@@ -876,6 +879,7 @@ export default function CallbacksPage() {
             </Hint>
           )}
         </div>
+        <SearchNote note={search ? data?.search_note : null} />
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           {([
             { items: STATUS_FILTERS, value: statusFilter, set: setStatusFilter, key: 'filter' as const, label: 'Show', hints: FILTER_HINT },

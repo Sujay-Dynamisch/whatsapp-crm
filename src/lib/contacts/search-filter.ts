@@ -16,13 +16,6 @@ function escapeLikeUnderscore(term: string): string {
   return term.replace(/_/g, '\\_');
 }
 
-export function contactSearchPattern(rawSearch: string): string | null {
-  const digits = phoneSearchDigits(rawSearch);
-  if (digits) return digits;
-  const search = sanitizeContactSearch(rawSearch);
-  return search ? escapeLikeUnderscore(search) : null;
-}
-
 export interface ContactSearchOptions {
   includeEmail?: boolean;
 }

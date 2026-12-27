@@ -9,6 +9,8 @@ import { Download, FileText, Maximize2, Search, Table2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { SearchNote } from '@/components/search/search-note';
+import { smartFilter } from '@/lib/search/smart';
 
 export type Cell = string | number | null;
 export interface DataTable {
@@ -91,11 +93,14 @@ function Grid({ t, rows }: { t: DataTable; rows: Record<string, Cell>[] }) {
 export function DataTableCard({ table }: { table: DataTable }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return table.rows;
-    return table.rows.filter((r) => table.columns.some((c) => String(r[c.key] ?? '').toLowerCase().includes(s)));
-  }, [q, table]);
+  const { rows: filtered, note: searchNote } = useMemo(
+    () =>
+      smartFilter(table.rows, q, {
+        text: (r) => table.columns.map((c) => String(r[c.key] ?? '')),
+        phone: (r) => (r.phone ? String(r.phone) : null),
+      }),
+    [q, table]
+  );
   const more = table.total > table.rows.length;
 
   const actions = (
@@ -154,6 +159,7 @@ export function DataTableCard({ table }: { table: DataTable }) {
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rows…" className="h-8 w-64 pl-8" />
+              <SearchNote note={searchNote} className="mt-1" />
             </div>
             {actions}
           </div>

@@ -13,6 +13,8 @@ import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { useIncrementalList } from '@/hooks/use-incremental-list';
+import { SearchNote } from '@/components/search/search-note';
+import type { SearchNote as Note } from '@/lib/search/smart';
 
 type Range = 'month' | '30d' | 'all';
 interface Conversion {
@@ -34,6 +36,7 @@ interface Data {
   byCaller: { caller_id: string | null; name: string; customers: number; revenue: number; leads: number; rate: number }[];
   callers: { id: string; name: string }[];
   conversions: Conversion[];
+  search_note?: Note;
 }
 
 const RANGES: { key: Range; label: string }[] = [
@@ -182,7 +185,7 @@ export default function ConversionsPage() {
       {/* Toolbar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Search className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-muted-foreground" aria-hidden />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -191,10 +194,11 @@ export default function ConversionsPage() {
             className="h-11 rounded-xl pr-10 pl-10 text-base sm:text-sm"
           />
           {query && (
-            <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1.5 text-muted-foreground hover:bg-muted">
+            <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute top-2 right-2.5 rounded-full p-1.5 text-muted-foreground hover:bg-muted">
               <X className="h-4 w-4" />
             </button>
           )}
+          <SearchNote note={search ? data?.search_note : null} className="mt-1.5" />
         </div>
         <div role="group" aria-label="When" className="flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1">
           {RANGES.map((r) => (

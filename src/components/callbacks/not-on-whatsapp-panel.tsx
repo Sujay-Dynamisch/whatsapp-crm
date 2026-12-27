@@ -15,6 +15,8 @@ import { Loader2, Phone, RefreshCw, Search, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useIncrementalList } from '@/hooks/use-incremental-list';
+import { SearchNote } from '@/components/search/search-note';
+import { smartFilter } from '@/lib/search/smart';
 
 interface Lead {
   contact_id: string;
@@ -74,13 +76,10 @@ export function NotOnWhatsappPanel({
     void load();
   }, [load]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return leads ?? [];
-    return (leads ?? []).filter(
-      (l) => (l.name ?? '').toLowerCase().includes(q) || l.phone.includes(q)
-    );
-  }, [leads, query]);
+  const { rows: filtered, note: searchNote } = useMemo(
+    () => smartFilter(leads ?? [], query, { text: (l) => [l.name], phone: (l) => l.phone }),
+    [leads, query]
+  );
   const { visible, hasMore, sentinelRef } = useIncrementalList(filtered, {
     step: 30,
     resetKey: query,
@@ -121,6 +120,7 @@ export function NotOnWhatsappPanel({
           className="pl-9"
         />
       </div>
+      <SearchNote note={searchNote} />
 
       {leads === null ? (
         <div className="flex justify-center py-16">

@@ -23,6 +23,8 @@ import { useTranslations } from 'next-intl';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { SearchNote } from '@/components/search/search-note';
+import { smartFilter } from '@/lib/search/smart';
 
 const RANGES = ['today', 7, 30, 90, 'custom'] as const;
 type RangeOption = (typeof RANGES)[number];
@@ -198,14 +200,13 @@ export default function ButtonClicksPage() {
       .sort((a, b) => b.total - a.total);
   }, [summary, t]);
 
-  const people = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return recent.filter((c) => {
-      const label = c.button_text || c.button_payload || '';
-      if (buttonFilter && label !== buttonFilter) return false;
-      if (!q) return true;
-      return [c.contact?.name, c.contact?.phone, label].some((v) => (v ?? '').toLowerCase().includes(q));
-    });
+  const { rows: people, note: searchNote } = useMemo(() => {
+    const label = (c: (typeof recent)[number]) => c.button_text || c.button_payload || '';
+    return smartFilter(
+      recent.filter((c) => !buttonFilter || label(c) === buttonFilter),
+      query,
+      { text: (c) => [c.contact?.name, label(c)], phone: (c) => c.contact?.phone }
+    );
   }, [recent, buttonFilter, query]);
 
   // Daily log: one row per day, a column per top button (+ Other, Total).
@@ -555,6 +556,7 @@ export default function ButtonClicksPage() {
                       </button>
                     )}
                   </div>
+                  <SearchNote note={searchNote} />
                   {buttonFilter && (
                     <button
                       type="button"

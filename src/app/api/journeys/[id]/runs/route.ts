@@ -8,6 +8,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
 import { UUID_RE } from '@/lib/journeys/api';
 import { fetchAll } from '@/lib/supabase/fetch-all';
+import { applyContactSearch, contactEmbed, resolveContactSearch, searchNote } from '@/lib/search/contacts';
 
 const STATUSES = ['active', 'waiting', 'completed', 'exited', 'failed'];
 /** Runs per page in Run history ("Load more" asks for the next). */
@@ -21,13 +22,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const params_ = new URL(request.url).searchParams;
     const status = params_.get('status');
     const offset = Math.max(0, Math.floor(Number(params_.get('offset')) || 0));
-    // Contact name/phone search; strip PostgREST filter syntax characters.
-    const search = (params_.get('q') ?? '').replace(/[^\p{L}\p{N} +@.\-_]/gu, '').trim();
+    const search = await resolveContactSearch(supabase, accountId, params_.get('q') ?? '');
 
     let q = supabase
       .from('journey_enrollments')
       .select(
-        `id, contact_id, status, current_node_id, steps_taken, last_error, entered_at, completed_at, updated_at, contacts${search ? '!inner' : ''}(name, phone)`
+        `id, contact_id, status, current_node_id, steps_taken, last_error, entered_at, completed_at, updated_at, ${contactEmbed(search, 'name, phone')}`
       )
       .eq('journey_id', id)
       .eq('account_id', accountId)
@@ -35,10 +35,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .order('id')
       .range(offset, offset + RUNS_PAGE); // one extra row tells the page there is more
     if (status && STATUSES.includes(status)) q = q.eq('status', status);
-    if (search) q = q.or(`name.ilike.%${search}%,phone.ilike.%${search}%`, { referencedTable: 'contacts' });
+    q = applyContactSearch(q, search, true);
 
-    const { data: rows, error } = await q;
+    const { data: found, error } = await q;
     if (error) throw error;
+    const rows = found as unknown as ({ id: string; contacts: unknown } & Record<string, unknown>)[] | null;
     const hasMore = (rows ?? []).length > RUNS_PAGE;
     const data = (rows ?? []).slice(0, RUNS_PAGE);
 
@@ -66,6 +67,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json({
       hasMore,
+      search_note: searchNote(search),
       runs: (data ?? []).map((r) => {
         const c = (Array.isArray(r.contacts) ? r.contacts[0] : r.contacts) as { name?: string; phone?: string } | null;
         return {

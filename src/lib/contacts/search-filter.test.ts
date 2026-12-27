@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   contactSearchFilter,
-  contactSearchPattern,
   phoneSearchDigits,
   sanitizeContactSearch,
 } from './search-filter';
@@ -72,20 +71,5 @@ describe('phoneSearchDigits', () => {
     expect(phoneSearchDigits('bob1@gmail.com')).toBeNull();
     expect(phoneSearchDigits('Room 2B')).toBeNull();
     expect(phoneSearchDigits('(1)')).toBeNull();
-  });
-});
-
-describe('contactSearchPattern', () => {
-  it('uses the digits for a phone-shaped term', () => {
-    expect(contactSearchPattern('+1 (415) 555-1234')).toBe('14155551234');
-  });
-
-  it('uses the sanitized, underscore-escaped text otherwise', () => {
-    expect(contactSearchPattern("O'Brien, Jane_D")).toBe("O'Brien Jane\\_D");
-    expect(contactSearchPattern('100%')).toBe('100');
-  });
-
-  it('returns null when nothing searchable is left', () => {
-    expect(contactSearchPattern(' ,()* ')).toBeNull();
   });
 });
