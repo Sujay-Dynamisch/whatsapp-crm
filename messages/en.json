@@ -2570,7 +2570,7 @@
   },
   "Payments": {
     "title": "Payments",
-    "subtitle": "Leads who got the payment link. Mark who paid — their payment reminders stop automatically.",
+    "subtitle": "Leads who got the payment link or sent a payment receipt. Record who paid — their payment reminders stop automatically.",
     "refresh": "Refresh",
     "statPending": "Waiting for payment",
     "statPaid": "Paid",
@@ -2581,28 +2581,36 @@
     "clearSearch": "Clear search",
     "filter": {
       "pending": "Not paid yet",
+      "receipt": "Receipt to verify",
       "paid": "Paid",
       "closed": "Not proceeding",
       "all": "All"
     },
     "status": {
       "pending": "Not paid yet",
+      "receipt": "Receipt to verify",
       "paid": "Paid",
       "closed": "Not proceeding"
     },
     "empty": {
       "pending": "Nobody is waiting to pay",
+      "receipt": "No receipts to verify",
       "paid": "No payments marked yet",
       "closed": "Nobody has declined",
       "all": "No leads with a payment link yet"
     },
     "noResults": "Nobody matches this search",
-    "emptyHint": "Leads appear here once the journey sends them the payment link (payment_link_sent tag).",
+    "emptyHint": "Leads appear here once they get the payment link (payment_link_sent tag) or send a payment receipt on WhatsApp.",
     "unknown": "Unknown contact",
     "copy": "Copy number",
     "copied": "Number copied",
     "call": "Call",
     "linkSent": "Payment link sent {when}",
+    "receiptLine": "Receipt received {when} — check the money arrived, then record it",
+    "recordReceipt": "Check & record payment",
+    "callerLine": "Caller: {name}",
+    "unassigned": "Unassigned",
+    "allCallers": "All callers",
     "paidLine": "Paid {amount} · {method} · {when}",
     "amountUnknown": "amount not entered",
     "remindersActive": "Payment reminders are on · next message {when}",

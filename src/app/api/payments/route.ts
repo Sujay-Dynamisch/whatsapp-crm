@@ -1,32 +1,68 @@
 // ============================================================
-// GET  /api/payments?status=pending|paid|closed|all&q=&tz=   (migration 063)
+// GET  /api/payments?status=pending|receipt|paid|closed|all&q=&tz=&caller=   (migration 063)
 // POST /api/payments  { contact_id, amount?, method?, note? }
 //
 // The Payments module for accounts with a payment_tracking row: leads
-// who were sent the payment link, who paid and who is not proceeding.
+// who were sent the payment link, who sent a payment receipt nobody has
+// recorded yet, who paid and who is not proceeding (status rule:
+// src/lib/payments/status.ts). `caller` (a user id or "unassigned") filters
+// by lead owner; scoped callers only ever see their own leads.
 // POST marks a lead as paid — saves the record, adds the paid tag and
 // stops their waiting journey runs that exit on it. Agents and up.
 // ============================================================
 
 import { NextResponse } from 'next/server';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { UUID_RE } from '@/lib/journeys/api';
 import { ensureTag, loadTracking, stopRunsExitingOnTag, tagIdsByName } from '@/lib/payments/tracking';
-import { fetchAll } from '@/lib/supabase/fetch-all';
+import { isScopedCaller } from '@/lib/callers/scope';
+import { isSuccessfulPaymentReceipt, PAYMENT_SCREENSHOT_TAG } from '@/lib/payments/screenshot';
+import { paymentStatus, type PaymentStatus } from '@/lib/payments/status';
+import { fetchAll, fetchByIds } from '@/lib/supabase/fetch-all';
 
-type Status = 'pending' | 'paid' | 'closed';
 const DAY_MS = 864e5;
 
 interface Lead {
   contact_id: string;
-  status: Status;
+  status: PaymentStatus;
   link_sent_at: string | null;
+  /** Sent a payment receipt on WhatsApp (payment_screenshot tag). */
+  receipt_at: string | null;
   paid_at: string | null;
   amount: number | null;
   method: string | null;
   note: string | null;
+}
+
+const sortDate = (l: Lead) => (l.status === 'paid' ? l.paid_at : l.status === 'receipt' ? l.receipt_at : (l.link_sent_at ?? l.receipt_at));
+
+/** What the latest receipt says ("₹1,000 paid to … on …"). Only a help for checking: a failure leaves it out. */
+async function loadReceiptText(db: SupabaseClient, contactIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  try {
+    const convs = await fetchByIds<{ id: string; contact_id: string }>(contactIds, (c) => db.from('conversations').select('id, contact_id').in('contact_id', c));
+    const contactOf = new Map(convs.map((c) => [c.id, c.contact_id]));
+    const rows = await fetchByIds<{ conversation_id: string; transcript: string; created_at: string }>([...contactOf.keys()], (c) =>
+      db
+        .from('messages')
+        .select('conversation_id, transcript, created_at')
+        .in('conversation_id', c)
+        .eq('sender_type', 'customer')
+        .eq('content_type', 'image')
+        .ilike('transcript', 'payment receipt%')
+    );
+    rows.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    for (const r of rows) {
+      const contactId = contactOf.get(r.conversation_id);
+      if (contactId && isSuccessfulPaymentReceipt(r.transcript)) out.set(contactId, r.transcript.replace(/^payment receipt:?\s*/i, '').slice(0, 200));
+    }
+  } catch (err) {
+    console.warn('[payments] receipt text not loaded:', err instanceof Error ? err.message : err);
+  }
+  return out;
 }
 
 export async function GET(request: Request) {
@@ -38,13 +74,15 @@ export async function GET(request: Request) {
     const p = new URL(request.url).searchParams;
     const want = p.get('status') ?? 'pending';
     const search = (p.get('q') ?? '').trim().toLowerCase();
+    const caller = p.get('caller') ?? '';
     const tz = Math.max(-840, Math.min(840, Number(p.get('tz')) || 0));
 
-    const ids = await tagIdsByName(supabase, accountId, [tracking.pending_tag, tracking.paid_tag, tracking.closed_tag]);
+    const ids = await tagIdsByName(supabase, accountId, [tracking.pending_tag, tracking.paid_tag, tracking.closed_tag, PAYMENT_SCREENSHOT_TAG]);
     const pendingId = ids.get(tracking.pending_tag.toLowerCase());
     const paidId = ids.get(tracking.paid_tag.toLowerCase());
     const closedId = ids.get(tracking.closed_tag.toLowerCase());
-    const tagIds = [pendingId, paidId, closedId].filter((x): x is string => !!x);
+    const receiptId = ids.get(PAYMENT_SCREENSHOT_TAG);
+    const tagIds = [pendingId, paidId, closedId, receiptId].filter((x): x is string => !!x);
 
     // Every row (the API caps one request at 1000 — fetchAll pages).
     const [linkRows, recordRows, installmentRows] = await Promise.all([
@@ -68,13 +106,13 @@ export async function GET(request: Request) {
     const lead = (id: string) => {
       let r = leads.get(id);
       if (!r) {
-        r = { contact_id: id, status: 'pending', link_sent_at: null, paid_at: null, amount: null, method: null, note: null };
+        r = { contact_id: id, status: 'pending', link_sent_at: null, receipt_at: null, paid_at: null, amount: null, method: null, note: null };
         leads.set(id, r);
       }
       return r;
     };
     const paidSet = new Set<string>();
-    const closedSet = new Set<string>();
+    const closedAt = new Map<string, string>();
     for (const l of (links.data ?? []) as { contact_id: string; tag_id: string; created_at: string }[]) {
       const r = lead(l.contact_id);
       if (l.tag_id === pendingId) r.link_sent_at = l.created_at;
@@ -82,7 +120,8 @@ export async function GET(request: Request) {
         paidSet.add(l.contact_id);
         r.paid_at ??= l.created_at;
       }
-      if (l.tag_id === closedId) closedSet.add(l.contact_id);
+      if (l.tag_id === closedId) closedAt.set(l.contact_id, l.created_at);
+      if (l.tag_id === receiptId) r.receipt_at = l.created_at;
     }
     for (const rec of (records.data ?? []) as { contact_id: string; amount: number | null; method: string | null; note: string | null; paid_at: string }[]) {
       const r = lead(rec.contact_id);
@@ -106,54 +145,61 @@ export async function GET(request: Request) {
       if (!r.paid_at) r.paid_at = new Date(lastPaid.get(id)!).toISOString();
     }
     for (const [id, r] of leads) {
-      r.status = paidSet.has(id) ? 'paid' : closedSet.has(id) ? 'closed' : 'pending';
-      // Closed leads only matter here if they were sent the payment link.
-      if (r.status === 'closed' && !r.link_sent_at) leads.delete(id);
+      r.status = paymentStatus({ paid: paidSet.has(id), receiptAt: r.receipt_at, closedAt: closedAt.get(id) ?? null });
+      // Closed leads only matter here if they got the payment link or sent a receipt.
+      if (r.status === 'closed' && !r.link_sent_at && !r.receipt_at) leads.delete(id);
     }
 
     // Contact details + whether a journey is still sending them messages.
     const contactIds = [...leads.keys()];
-    const contacts = new Map<string, { name: string | null; phone: string | null }>();
-    const running = new Map<string, string | null>();
-    for (let i = 0; i < contactIds.length; i += 500) {
-      const chunk = contactIds.slice(i, i + 500);
-      const [cs, runs] = await Promise.all([
-        supabase.from('contacts').select('id, name, phone').eq('account_id', accountId).in('id', chunk),
-        supabase
-          .from('journey_enrollments')
-          .select('contact_id, next_run_at')
-          .eq('account_id', accountId)
-          .eq('status', 'waiting')
-          .in('contact_id', chunk),
-      ]);
-      for (const c of (cs.data ?? []) as { id: string; name: string | null; phone: string | null }[]) contacts.set(c.id, c);
-      for (const e of (runs.data ?? []) as { contact_id: string; next_run_at: string | null }[]) running.set(e.contact_id, e.next_run_at);
-    }
+    type ContactRow = { id: string; name: string | null; phone: string | null; assigned_caller_id: string | null };
+    type PlanRow = { contact_id: string; total_price: number; plan: string };
+    const receiptIds = contactIds.filter((id) => leads.get(id)!.status === 'receipt');
+    const [contactRows, runRows, planRows, receiptText, scoped] = await Promise.all([
+      fetchByIds<ContactRow>(contactIds, (c) =>
+        supabase.from('contacts').select('id, name, phone, assigned_caller_id').eq('account_id', accountId).in('id', c)
+      ),
+      fetchByIds<{ contact_id: string; next_run_at: string | null }>(contactIds, (c) =>
+        supabase.from('journey_enrollments').select('contact_id, next_run_at').eq('account_id', accountId).eq('status', 'waiting').in('contact_id', c)
+      ),
+      // Payment ledger (095): price and type (amount received: gotSoFar above).
+      fetchByIds<PlanRow>(contactIds, (c) => supabase.from('payment_plans').select('contact_id, total_price, plan').in('contact_id', c)),
+      loadReceiptText(supabase, receiptIds),
+      isScopedCaller(supabase),
+    ]);
+    const contacts = new Map(contactRows.map((c) => [c.id, c]));
+    const running = new Map(runRows.map((e) => [e.contact_id, e.next_run_at]));
+    const plans = new Map(planRows.map((x) => [x.contact_id, { total: Number(x.total_price), plan: x.plan }]));
 
-    // Payment ledger (095): price, type, amount received, balance.
-    const plans = new Map<string, { total: number; plan: string }>();
-    const received = new Map<string, number>();
-    for (let i = 0; i < contactIds.length; i += 500) {
-      const chunk = contactIds.slice(i, i + 500);
-      const [pl, inst] = await Promise.all([
-        supabase.from('payment_plans').select('contact_id, total_price, plan').in('contact_id', chunk),
-        supabase.from('payment_installments').select('contact_id, amount').in('contact_id', chunk),
-      ]);
-      for (const p of (pl.data ?? []) as { contact_id: string; total_price: number; plan: string }[]) plans.set(p.contact_id, { total: Number(p.total_price), plan: p.plan });
-      for (const x of (inst.data ?? []) as { contact_id: string; amount: number }[]) received.set(x.contact_id, (received.get(x.contact_id) ?? 0) + Number(x.amount));
+    // Lead owners, for people who see more than their own leads.
+    const callerName = new Map<string, string>();
+    const owners = scoped ? [] : [...new Set(contactRows.map((c) => c.assigned_caller_id).filter((x): x is string => !!x))];
+    if (owners.length) {
+      const { data: profs } = await supabaseAdmin().from('profiles').select('user_id, full_name, email').eq('account_id', accountId).in('user_id', owners);
+      for (const x of (profs ?? []) as { user_id: string; full_name: string | null; email: string | null }[]) {
+        callerName.set(x.user_id, x.full_name?.trim() || x.email || 'Unknown');
+      }
     }
 
     const all = [...leads.values()]
-      .filter((r) => contacts.has(r.contact_id))
+      .filter((r) => {
+        const c = contacts.get(r.contact_id);
+        if (!c) return false;
+        if (scoped || !caller) return true;
+        return caller === 'unassigned' ? !c.assigned_caller_id : c.assigned_caller_id === caller;
+      })
       .map((r) => {
         const plan = plans.get(r.contact_id);
-        const got = Math.round((received.get(r.contact_id) ?? 0) * 100) / 100;
+        const got = Math.round((gotSoFar.get(r.contact_id) ?? 0) * 100) / 100;
         return {
           ...r,
           // Paid tab, but only an advance / part so far (no paid tag or record yet).
           part_paid: r.status === 'paid' && !fullyPaid.has(r.contact_id),
           contact_name: contacts.get(r.contact_id)?.name ?? null,
           contact_phone: contacts.get(r.contact_id)?.phone ?? null,
+          caller_id: scoped ? null : (contacts.get(r.contact_id)?.assigned_caller_id ?? null),
+          caller_name: scoped ? null : (callerName.get(contacts.get(r.contact_id)?.assigned_caller_id ?? '') ?? null),
+          receipt_text: receiptText.get(r.contact_id) ?? null,
           in_journey: running.has(r.contact_id),
           next_message_at: running.get(r.contact_id) ?? null,
           total_price: plan?.total ?? null,
@@ -168,6 +214,7 @@ export async function GET(request: Request) {
     const paid = all.filter((r) => r.status === 'paid');
     const stats = {
       pending: all.filter((r) => r.status === 'pending').length,
+      receipt: all.filter((r) => r.status === 'receipt').length,
       paid: paid.length,
       closed: all.filter((r) => r.status === 'closed').length,
       paid_today: paid.filter((r) => r.paid_at && Date.parse(r.paid_at) >= todayStart).length,
@@ -186,13 +233,14 @@ export async function GET(request: Request) {
           (r.contact_phone ?? '').toLowerCase().includes(search)
       )
       .sort((a, b) => {
-        const ta = Date.parse((a.status === 'paid' ? a.paid_at : a.link_sent_at) ?? '') || 0;
-        const tb = Date.parse((b.status === 'paid' ? b.paid_at : b.link_sent_at) ?? '') || 0;
+        const ta = Date.parse(sortDate(a) ?? '') || 0;
+        const tb = Date.parse(sortDate(b) ?? '') || 0;
         return tb - ta;
       })
-      .slice(0, 500);
+      .slice(0, 5000);
 
-    return NextResponse.json({ leads: list, stats });
+    const callers = [...callerName].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+    return NextResponse.json({ leads: list, stats, callers, show_callers: !scoped });
   } catch (error) {
     return toErrorResponse(error);
   }

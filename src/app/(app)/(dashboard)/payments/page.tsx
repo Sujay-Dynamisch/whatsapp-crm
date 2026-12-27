@@ -42,8 +42,9 @@ import {
 import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 import { useIncrementalList } from '@/hooks/use-incremental-list';
+import type { PaymentStatus } from '@/lib/payments/status';
 
-type Status = 'pending' | 'paid' | 'closed';
+type Status = PaymentStatus;
 type Filter = Status | 'all';
 
 interface Lead {
@@ -54,6 +55,9 @@ interface Lead {
   amount: number | null;
   method: string | null;
   note: string | null;
+  receipt_at?: string | null;
+  receipt_text?: string | null;
+  caller_name?: string | null;
   contact_name: string | null;
   contact_phone: string | null;
   in_journey: boolean;
@@ -69,14 +73,18 @@ interface Lead {
 
 interface Data {
   leads: Lead[];
-  stats: { pending: number; paid: number; closed: number; paid_today: number; amount_total: number; balance_due?: number; currency: string };
+  /** Lead owners — only for people who see every lead. */
+  callers?: { id: string; name: string }[];
+  show_callers?: boolean;
+  stats: { pending: number; receipt: number; paid: number; closed: number; paid_today: number; amount_total: number; balance_due?: number; currency: string };
 }
 
-const FILTERS: Filter[] = ['pending', 'paid', 'closed', 'all'];
+const FILTERS: Filter[] = ['pending', 'receipt', 'paid', 'closed', 'all'];
 const METHODS = ['upi', 'card', 'netbanking', 'cash', 'other'] as const;
 
 const STATUS_STYLE: Record<Status, string> = {
   pending: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  receipt: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400',
   paid: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
   closed: 'border-border bg-muted text-muted-foreground',
 };
@@ -98,6 +106,7 @@ export default function PaymentsPage() {
   const [notEnabled, setNotEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<Filter>('pending');
+  const [caller, setCaller] = useState('');
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -117,6 +126,7 @@ export default function PaymentsPage() {
     try {
       const qs = new URLSearchParams({ status: filter, tz: String(new Date().getTimezoneOffset()) });
       if (search) qs.set('q', search);
+      if (caller) qs.set('caller', caller);
       const res = await fetch(`/api/payments?${qs}`);
       const json = await res.json().catch(() => ({}));
       if (res.status === 404 && json?.error === 'not_enabled') {
@@ -131,7 +141,7 @@ export default function PaymentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [filter, search, t]);
+  }, [filter, search, caller, t]);
 
   useEffect(() => {
     void load();
@@ -226,7 +236,7 @@ export default function PaymentsPage() {
   const stats = data?.stats;
   const conversion = useMemo(() => {
     if (!stats) return null;
-    const total = stats.paid + stats.pending + stats.closed;
+    const total = stats.paid + stats.pending + stats.receipt + stats.closed;
     return total ? Math.round((stats.paid / total) * 100) : 0;
   }, [stats]);
 
@@ -335,11 +345,27 @@ export default function PaymentsPage() {
               >
                 {loading && filter === f && <Loader2 className="h-3 w-3 animate-spin" />}
                 {t(`filter.${f}`)}
-                {count !== undefined && <span className="tabular-nums text-muted-foreground">{count}</span>}
+                {count !== undefined && <span className={cn('tabular-nums', f === 'receipt' && count > 0 ? 'rounded-full bg-sky-500/15 px-1.5 font-semibold text-sky-700 dark:text-sky-400' : 'text-muted-foreground')}>{count}</span>}
               </button>
             );
           })}
         </div>
+        {data?.show_callers && (
+          <select
+            value={caller}
+            onChange={(e) => setCaller(e.target.value)}
+            aria-label={t('allCallers')}
+            className="h-8 rounded-full border border-border bg-background px-3 text-xs font-medium text-foreground"
+          >
+            <option value="">{t('allCallers')}</option>
+            {(data.callers ?? []).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+            <option value="unassigned">{t('unassigned')}</option>
+          </select>
+        )}
       </div>
 
       {/* List */}
@@ -404,6 +430,15 @@ export default function PaymentsPage() {
                       </div>
                     )}
                     <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                      {data.show_callers && <p>{t('callerLine', { name: l.caller_name || t('unassigned') })}</p>}
+                      {l.status === 'receipt' && l.receipt_at && (
+                        <div className="text-sky-700 dark:text-sky-400">
+                          <p className="font-medium">
+                            {t('receiptLine', { when: formatDistanceToNow(new Date(l.receipt_at), { addSuffix: true }) })}
+                          </p>
+                          {l.receipt_text && <p className="mt-0.5 italic">“{l.receipt_text}”</p>}
+                        </div>
+                      )}
                       {l.link_sent_at && (
                         <p>
                           {t('linkSent', {
@@ -458,13 +493,20 @@ export default function PaymentsPage() {
                 </div>
 
                 <div className="mt-4 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+                  {canSendMessages && l.status === 'receipt' && (
+                    <Button size="sm" onClick={() => setLedgerFor(l.contact_id)}>
+                      <Wallet className="h-3.5 w-3.5" />
+                      {t('recordReceipt')}
+                    </Button>
+                  )}
                   {canSendMessages && l.status !== 'paid' && (
                     <Tooltip>
                       <TooltipTrigger
                         render={
                           <Button
                             size="sm"
-                            className="bg-emerald-600 text-white hover:bg-emerald-600/90"
+                            variant={l.status === 'receipt' ? 'outline' : 'default'}
+                            className={l.status === 'receipt' ? undefined : 'bg-emerald-600 text-white hover:bg-emerald-600/90'}
                             disabled={busy}
                             aria-describedby={`mark-paid-hint-${l.contact_id}`}
                             onClick={() => openMarkPaid(l)}
